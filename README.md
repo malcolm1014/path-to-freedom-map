@@ -3,7 +3,7 @@
 **[malcolm1014.github.io/path-to-freedom-map](https://malcolm1014.github.io/path-to-freedom-map)**
 
 An interactive, statewide map of homelessness and poverty resources
-across all **67 Florida counties** — **1,654 entries** across 15
+across all **67 Florida counties** — **1,656 entries** across 15
 categories: food pantries, shelters with real overnight beds, thrift/
 clothing voucher programs, pet food pantries, transportation (including
 live bus routes for two counties), clinics and mental-health/substance-
