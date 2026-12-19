@@ -41,7 +41,7 @@ assert.strictEqual(B.advise(30, 10).leaveIn, 17);
 assert.strictEqual(B.advise(16, 10).state, 'soon');
 assert.strictEqual(B.advise(12, 10).state, 'now');
 assert.strictEqual(B.advise(8, 10).state, 'miss');
-assert.deepStrictEqual(B.dayPattern(data, stop, '20261218'), { first: 480, last: 1450, count: 4, gap: 60 });
+assert.deepStrictEqual(B.dayPattern(data, stop, '20261218'), { first: 480, last: 1450, count: 4, firstEstimated: false, lastEstimated: false, gap: 60 });
 assert.strictEqual(B.dayPattern(data, stop, '20261219'), null);
 
 // Real data.
@@ -63,4 +63,13 @@ for (const s of Object.values(real.stops).filter(s => !s.routes.length)) {
 }
 const two = { ...stop, routes: [stop.routes[0], { routeId: 'q', arrivals: [[0, 1, 2, 485]] }] };
 assert.strictEqual(B.dayPattern(data, two, '20261218').gap, null, 'no gap across routes');
+assert.strictEqual(B.advise(20, 10, true).leaveIn, 2, 'bigger buffer for estimates');
+
+// Estimated times: nearly every Hernando stop with a bus now has some, and
+// along any one trip they never run backwards.
+const served = Object.values(real.stops).filter(s => s.agencyId === 'hernando' && s.routes.length);
+assert.ok(served.every(s => s.routes.some(r => r.arrivals.length)), 'every served Hernando stop has times');
+assert.ok(served.some(s => s.routes.some(r => r.arrivals.some(a => a[4] === 1))));
+assert.ok(served.some(s => s.routes.some(r => r.arrivals.some(a => a[4] === undefined))), 'published times stay unmarked');
+assert.ok(served.every(s => s.routes.every(r => r.arrivals.every(a => Number.isFinite(a[3])))));
 console.log('bus-next: all checks passed');

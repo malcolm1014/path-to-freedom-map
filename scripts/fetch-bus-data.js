@@ -176,6 +176,32 @@ function gtfsTimeToMinutes(hhmmss) {
   return h * 60 + m + (s ? s / 60 : 0);
 }
 
+/* Most stops in a GTFS feed like Hernando's carry no time: only "timepoints"
+   do. Estimate each blank one from the timed stops on either side, in
+   proportion to straight-line distance along the trip. Blanks before the
+   first or after the last timed stop stay blank. Returns, per row,
+   { minutes, estimated }. `rows` must be in stop_sequence order. */
+function fillTimes(rows, coordOf) {
+  const out = rows.map((r) => ({ minutes: gtfsTimeToMinutes(r.arrival_time || r.departure_time), estimated: false }));
+  const along = [0];
+  for (let i = 1; i < rows.length; i++) {
+    const a = coordOf(rows[i - 1]), b = coordOf(rows[i]);
+    const step = a && b ? Math.hypot(b.lat - a.lat, (b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180)) : 0;
+    along.push(along[i - 1] + step);
+  }
+  let prev = -1;
+  for (let i = 0; i < rows.length; i++) {
+    if (out[i].minutes === null) continue;
+    for (let j = prev + 1; prev >= 0 && j < i; j++) {
+      const span = along[i] - along[prev];
+      const share = span > 0 ? (along[j] - along[prev]) / span : (j - prev) / (i - prev);
+      out[j] = { minutes: Math.floor(out[prev].minutes + share * (out[i].minutes - out[prev].minutes)), estimated: true };
+    }
+    prev = i;
+  }
+  return out;
+}
+
 /* ============ shape simplification (Douglas-Peucker, same technique/
    tolerance as this project's regions.js and TriBus's transform.js) ============ */
 const SHAPE_SIMPLIFY_TOLERANCE_METERS = 8;
@@ -300,7 +326,12 @@ function transform({ agency, routes, trips, stops, stopTimes, calendar, calendar
     if (!seenRouteStops.has(route.id)) seenRouteStops.set(route.id, new Set());
     const seenSet = seenRouteStops.get(route.id);
 
-    for (const st of rows) {
+    const times = fillTimes(rows, (st) => {
+      const s = stopById[ns(st.stop_id)];
+      return s && s.lat != null && s.lon != null ? s : null;
+    });
+
+    for (const [i, st] of rows.entries()) {
       const stopId = ns(st.stop_id);
       const stop = stopById[stopId];
       if (!stop) continue;
@@ -314,9 +345,9 @@ function transform({ agency, routes, trips, stops, stopTimes, calendar, calendar
       if (!stop.routesById[route.id]) {
         stop.routesById[route.id] = { routeId: route.id, shortName: route.shortName, longName: route.longName, color: route.color, arrivals: [], agencyId: agencyMeta.id, agencyLabel: agencyMeta.label };
       }
-      const minutes = gtfsTimeToMinutes(st.arrival_time || st.departure_time);
+      const { minutes, estimated } = times[i];
       if (minutes === null) continue;
-      stop.routesById[route.id].arrivals.push({ tripId, serviceId: trip.serviceId, headsign: trip.headsign, minutes });
+      stop.routesById[route.id].arrivals.push({ tripId, serviceId: trip.serviceId, headsign: trip.headsign, minutes, estimated });
     }
   }
 
@@ -362,7 +393,7 @@ function compactForWire(data) {
   }
   const stops = {};
   for (const [stopId, stop] of Object.entries(data.stops)) {
-    stops[stopId] = { ...stop, routes: stop.routes.map((r) => ({ ...r, arrivals: r.arrivals.map((a) => [intern(a.tripId), intern(a.serviceId), intern(a.headsign), a.minutes]) })) };
+    stops[stopId] = { ...stop, routes: stop.routes.map((r) => ({ ...r, arrivals: r.arrivals.map((a) => [intern(a.tripId), intern(a.serviceId), intern(a.headsign), a.minutes, ...(a.estimated ? [1] : [])]) })) };
   }
   return { ...data, stops, stringPool: pool };
 }

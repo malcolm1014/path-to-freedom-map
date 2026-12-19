@@ -6,6 +6,7 @@
   const DETOUR = 1.3;     // street distance vs straight line
   const WALK_MPH = 3;
   const BUFFER_MIN = 3;   // be at the stop this early
+  const EST_BUFFER_MIN = 8; // earlier still when the time is our estimate
   const MAX_MILES = 10;   // farther than this = not a covered area
 
   function miles(a, b) {
@@ -59,7 +60,7 @@
         const key = route.routeId + '|' + minutes + '|' + headsign;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({ route, headsign, minutes });
+        out.push({ route, headsign, minutes, estimated: a[4] === 1 });
       }
     }
     return out.sort((a, b) => a.minutes - b.minutes);
@@ -82,8 +83,8 @@
   }
 
   /* state: relax (time to spare) | soon | now | miss (can't walk there in time) */
-  function advise(wait, walk) {
-    const leaveIn = wait - walk - BUFFER_MIN;
+  function advise(wait, walk, estimated) {
+    const leaveIn = wait - walk - (estimated ? EST_BUFFER_MIN : BUFFER_MIN);
     if (wait < walk) return { state: 'miss', leaveIn };
     if (leaveIn <= 0) return { state: 'now', leaveIn: 0 };
     return { state: leaveIn <= 5 ? 'soon' : 'relax', leaveIn };
@@ -97,7 +98,9 @@
     const gaps = times.slice(1).map((m, i) => m - times[i]).sort((a, b) => a - b);
     // A gap only means something for one route going one way.
     const mixed = new Set(deps.map(d => d.route.routeId + '|' + d.headsign)).size > 1;
+    const est = m => deps.some(d => d.minutes === m && d.estimated);
     return { first: times[0], last: times[times.length - 1], count: times.length,
+      firstEstimated: est(times[0]), lastEstimated: est(times[times.length - 1]),
       gap: gaps.length && !mixed ? gaps[Math.floor(gaps.length / 2)] : null };
   }
 

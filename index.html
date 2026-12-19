@@ -963,8 +963,8 @@
      fails to load, BUS_DATA is simply undefined and the "Bus routes" toggle
      stays hidden — see the BUS_DATA guard further down, same non-fatal
      pattern as the Fuse.js CDN check. -->
-<script src="bus-data.js?v=20261219a"></script>
-<script src="bus-next.js?v=20261219a"></script>
+<script src="bus-data.js?v=20261219b"></script>
+<script src="bus-next.js?v=20261219b"></script>
 <!-- ZIP code -> county lookup for the county search box (scripts/fetch-fl-zip-counties.js,
      US Census Bureau ZCTA-county crosswalk). Optional — if this fails to load,
      the county search box just falls back to name-only matching. -->
@@ -1024,6 +1024,7 @@ const I18N = {
     'nb.toosoon': "Too soon to reach on foot: {times}", 'nb.later': "After that: {times}", 'nb.none': "No scheduled buses in the next week.",
     'nb.pattern': "Today: {count} times, {first} to {last}", 'nb.gap': "usually every {gap}", 'nb.noservice': "No service here today.",
     'nb.map': "Show this stop and live buses on the map", 'nb.call': "Check with {name}: {phone}",
+    'nb.est': "~ means an estimated time, worked out from the timed stops before and after. Be there early.",
     'nb.caveat': "Scheduled times, not live arrival predictions. Holidays and delays happen: get there early. Walk time is an estimate.",
     'label.busRoutes': "Bus routes", 'bus.show': "🚌 Show bus routes",
     'bus.title': "Show bus routes and stops for counties this map covers transit for",
@@ -1081,6 +1082,7 @@ const I18N = {
     'nb.toosoon': "Demasiado pronto para llegar a pie: {times}", 'nb.later': "Después: {times}", 'nb.none': "No hay autobuses programados en la próxima semana.",
     'nb.pattern': "Hoy: {count} horarios, de {first} a {last}", 'nb.gap': "normalmente cada {gap}", 'nb.noservice': "Hoy no hay servicio aquí.",
     'nb.map': "Ver esta parada y autobuses en vivo en el mapa", 'nb.call': "Confirma con {name}: {phone}",
+    'nb.est': "~ indica una hora estimada a partir de las paradas con horario antes y después. Llega temprano.",
     'nb.caveat': "Horarios programados, no predicciones en vivo. Hay feriados y retrasos: llega temprano. El tiempo a pie es aproximado.",
     'label.busRoutes': "Rutas de autobús", 'bus.show': "🚌 Mostrar rutas de autobús",
     'bus.title': "Mostrar rutas y paradas de autobús para los condados que este mapa cubre",
@@ -1375,7 +1377,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
      trick — cheap (array index lookups), done lazily per popup rather
      than expanding the whole dataset up front. */
   function expandArrival(a){
-    return { tripId: BUS_DATA.stringPool[a[0]], serviceId: BUS_DATA.stringPool[a[1]], headsign: BUS_DATA.stringPool[a[2]], minutes: a[3] };
+    return { tripId: BUS_DATA.stringPool[a[0]], serviceId: BUS_DATA.stringPool[a[1]], headsign: BUS_DATA.stringPool[a[2]], minutes: a[3], estimated: a[4] === 1 };
   }
 
   /** "07:05am" from minutes-past-midnight (GTFS allows >=1440 for past-midnight trips — labeled "+1 day" rather than silently wrapping to a misleading same-day time). */
@@ -1416,10 +1418,11 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
       const times = allArrivals
         .filter(a => serviceMatchesGroup(a.serviceId, days))
         .sort((a,b) => a.minutes - b.minutes)
-        .map(a => `${formatMinutes(a.minutes)}<span style="color:var(--muted)"> → ${esc(a.headsign)}</span>`);
+        .map(a => `${a.estimated ? '~' : ''}${formatMinutes(a.minutes)}<span style="color:var(--muted)"> → ${esc(a.headsign)}</span>`);
       if (!times.length) return '';
       return `<b>${esc(label)}</b>${times.join(', ')}`;
     }).filter(Boolean);
+    if (blocks.length && allArrivals.some(a => a.estimated)) blocks.push(`<b>${esc(t('nb.est'))}</b>`);
     return blocks.length ? `<div class="bus-times">${blocks.join('')}</div>` : '<p class="bus-times">No scheduled service found for this stop.</p>';
   }
 
@@ -1789,15 +1792,16 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     const h = Math.floor(min / 60), m = min % 60;
     return m ? `${h} h ${m} min` : `${h} h`;
   }
-  /* Clock time, with the weekday when it isn't today. */
+  /* Clock time, with the weekday when it isn't today; ~ marks an estimate. */
   function nbClock(dep, now){
+    const mark = dep.estimated ? '~' : '';
     const total = now.minutes + dep.wait;
     const days = Math.floor(total / 1440);
     const time = formatMinutes(total % 1440);
-    if (!days) return time;
+    if (!days) return mark + time;
     const d = BusNext.addDays(now.ymd, days);
     const date = new Date(Date.UTC(+d.slice(0,4), +d.slice(4,6) - 1, +d.slice(6,8)));
-    return `${date.toLocaleDateString(currentLang, { weekday:'short', timeZone:'UTC' })} ${time}`;
+    return `${date.toLocaleDateString(currentLang, { weekday:'short', timeZone:'UTC' })} ${mark}${time}`;
   }
 
   function buildNextLineHtml(stop){
@@ -1814,12 +1818,12 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     const at = deps.findIndex(d => d.wait >= walk);
     const best = at >= 0 ? deps[at] : null;
     const missed = at >= 0 ? deps.slice(0, at) : deps.slice(0, 3);
-    const advice = best ? BusNext.advise(best.wait, walk) : { state: deps.length ? 'miss' : 'none' };
+    const advice = best ? BusNext.advise(best.wait, walk, best.estimated) : { state: deps.length ? 'miss' : 'none' };
     const action = advice.state === 'none' ? t('nb.none') : advice.leaveIn >= 360 ? nbText('nb.until', { time:nbClock(best, now) }) : nbText('nb.' + (advice.state === 'relax' ? 'leave' : advice.state), { min:nbDuration(advice.leaveIn || 0) });
     const list = ds => ds.map(d => `${nbRoute(d.route)} ${nbClock(d, now)}`).join(', ');
     const pattern = BusNext.dayPattern(BUS_DATA, stop, now.ymd);
     const patternText = pattern
-      ? nbText('nb.pattern', { count:pattern.count, first:formatMinutes(pattern.first), last:formatMinutes(pattern.last) }) +
+      ? nbText('nb.pattern', { count:pattern.count, first:(pattern.firstEstimated ? '~' : '') + formatMinutes(pattern.first), last:(pattern.lastEstimated ? '~' : '') + formatMinutes(pattern.last) }) +
         (pattern.gap ? ', ' + nbText('nb.gap', { gap:nbDuration(pattern.gap) }) : '')
       : t('nb.noservice');
     const html = `<div class="nb-card">
@@ -1859,6 +1863,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     const cards = found.timed.map(item => nbStopCard(item, now));
     html += cards.map(x => x.html).join('');
     const county = BUS_DATA.agencies[c.stop.agencyId].county;
+    if (html.includes('~')) html += `<p class="nb-muted">${esc(t('nb.est'))}</p>`;
     html += `${nbContact(county)}<p class="nb-muted">${esc(t('nb.caveat'))}</p>`;
     nbOut.innerHTML = html;
     // Buzz and announce once when the nearest timed bus turns into "leave now".
