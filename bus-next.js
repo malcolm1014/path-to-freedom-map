@@ -8,6 +8,7 @@
   const BUFFER_MIN = 3;   // be at the stop this early
   const EST_BUFFER_MIN = 8; // earlier still when the time is our estimate
   const MAX_MILES = 10;   // farther than this = not a covered area
+  const ALERT_WALK_MIN = 15; // only alert about stops this close
 
   function miles(a, b) {
     const R = 3958.8, toR = d => d * Math.PI / 180;
@@ -117,8 +118,39 @@
     return { closest: all[0], timed: all.filter(x => x.stop.routes.some(r => r.arrivals.length)).slice(0, n) };
   }
 
+  /* The one bus worth a notification right now: the soonest catchable bus at a
+     nearby stop whose leave time has arrived or is within 5 minutes. */
+  function dueAlert(data, loc, now) {
+    const found = nearby(data, loc);
+    if (!found) return null;
+    let best = null;
+    for (const { stop, walk } of found.timed) {
+      if (walk > ALERT_WALK_MIN) continue;
+      const dep = nextDepartures(data, stop, now, 40).find(d => d.wait >= walk);
+      if (!dep) continue;
+      const advice = advise(dep.wait, walk, dep.estimated);
+      if (advice.state !== 'now' && advice.state !== 'soon') continue;
+      if (best && best.dep.wait <= dep.wait) continue;
+      // The key names the route and direction; `total` says which bus.
+      const total = now.minutes + dep.wait;
+      const key = [addDays(now.ymd, Math.floor(total / 1440)), dep.route.routeId, dep.headsign].join('|');
+      best = { stop, walk, dep, advice, key, total };
+    }
+    return best;
+  }
+
+  /* False if this bus was already announced. The same bus passes neighbouring
+     stops a few minutes apart, so times within 15 minutes count as one.
+     Records it in `sent` (a Map) when new. */
+  function isNewAlert(sent, due) {
+    const times = sent.get(due.key) || [];
+    if (times.some(t => Math.abs(t - due.total) < 15)) return false;
+    sent.set(due.key, [...times, due.total]);
+    return true;
+  }
+
   const api = { miles, walkMinutes, nowInZone, addDays, serviceRuns, serviceOnDays,
-    departuresOn, nextDepartures, advise, dayPattern, nearby };
+    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BusNext = api;
 })(this);

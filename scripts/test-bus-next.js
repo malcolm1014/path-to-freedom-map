@@ -72,4 +72,17 @@ assert.ok(served.every(s => s.routes.some(r => r.arrivals.length)), 'every serve
 assert.ok(served.some(s => s.routes.some(r => r.arrivals.some(a => a[4] === 1))));
 assert.ok(served.some(s => s.routes.some(r => r.arrivals.some(a => a[4] === undefined))), 'published times stay unmarked');
 assert.ok(served.every(s => s.routes.every(r => r.arrivals.every(a => Number.isFinite(a[3])))));
+// Alerts: only when it is nearly time to leave, one key per bus.
+const near = { stringPool: data.stringPool, services: data.services, stops: { s: stop } };
+const here = { lat: 28.5, lng: -82.4 };
+const due = m => B.dueAlert(near, here, { ymd: '20261218', minutes: m });
+assert.strictEqual(due(500), null, '40 minutes early: quiet');
+assert.strictEqual(due(532).advice.state, 'soon');
+assert.strictEqual(due(538).advice.state, 'now');
+assert.strictEqual(due(532).key, due(538).key);
+assert.strictEqual(B.dueAlert(near, { lat: 28.52, lng: -82.4 }, { ymd: '20261218', minutes: 500 }), null, 'stop too far to alert');
+const sent = new Map();
+assert.ok(B.isNewAlert(sent, due(532)));
+assert.ok(!B.isNewAlert(sent, due(538)), 'same bus stays quiet');
+assert.ok(B.isNewAlert(sent, due(592)), 'the next hour alerts again');
 console.log('bus-next: all checks passed');

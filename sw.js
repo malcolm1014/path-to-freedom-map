@@ -17,7 +17,7 @@
    - Everything else (Nominatim reverse-geocode, the CareerOneStop jobs
      API) is intentionally left alone — that data is meant to be live. */
 
-const CACHE_VERSION = 'ptf-v5';
+const CACHE_VERSION = 'ptf-v6';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const CDN_CACHE = `${CACHE_VERSION}-cdn`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
@@ -30,7 +30,7 @@ const APP_SHELL = [
   './boundary.js',
   './FL_COUNTY_GEO.js',
   './bus-data.js?v=20261219b',
-  './bus-next.js?v=20261219b',
+  './bus-next.js?v=20261219c',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
@@ -50,6 +50,18 @@ self.addEventListener('activate', event => {
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => k.startsWith('ptf-') && !keep.has(k)).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
+  );
+});
+
+// Tapping a bus alert brings the map back to the front.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then(all => {
+        const open = all.find(c => c.url.startsWith(self.registration.scope));
+        return open ? open.focus() : self.clients.openWindow('./');
+      })
   );
 });
 

@@ -891,6 +891,8 @@
   <div class="pad hairline" id="busSection" hidden>
     <div class="label" data-i18n="label.busRoutes">Bus routes</div>
     <button id="nextBusBtn" type="button" aria-expanded="false" data-i18n="nb.button">🚏 Next bus near me</button>
+    <button id="busAlertBtn" type="button" class="nb-link" aria-pressed="false" hidden></button>
+    <p id="busAlertNote" class="nb-muted" hidden></p>
     <div id="nextBusOut" hidden></div>
     <span id="nextBusAlert" role="status" style="position:absolute;left:-9999px"></span>
     <button id="busToggle" type="button" aria-pressed="false" data-i18n="bus.show" data-i18n-title="bus.title" title="Show bus routes and stops for counties this map covers transit for">🚌 Show bus routes</button>
@@ -964,7 +966,7 @@
      stays hidden — see the BUS_DATA guard further down, same non-fatal
      pattern as the Fuse.js CDN check. -->
 <script src="bus-data.js?v=20261219b"></script>
-<script src="bus-next.js?v=20261219b"></script>
+<script src="bus-next.js?v=20261219c"></script>
 <!-- ZIP code -> county lookup for the county search box (scripts/fetch-fl-zip-counties.js,
      US Census Bureau ZCTA-county crosswalk). Optional — if this fails to load,
      the county search box just falls back to name-only matching. -->
@@ -1025,6 +1027,9 @@ const I18N = {
     'nb.pattern': "Today: {count} times, {first} to {last}", 'nb.gap': "usually every {gap}", 'nb.noservice': "No service here today.",
     'nb.map': "Show this stop and live buses on the map", 'nb.call': "Check with {name}: {phone}",
     'nb.est': "~ means an estimated time, worked out from the timed stops before and after. Be there early.",
+    'nb.alertOn': "🔔 Alert me when to leave", 'nb.alertOff': "🔕 Turn alerts off",
+    'nb.alertNote': "Alerts work while this map is open or recently in the background. Your phone may pause it, and nothing can arrive once it is closed. Don't rely on this as your only reminder.",
+    'nb.alertBlocked': "Notifications are blocked or not supported here. Allow them for this site. On iPhone, first add this map to your Home Screen.",
     'nb.caveat': "Scheduled times, not live arrival predictions. Holidays and delays happen: get there early. Walk time is an estimate.",
     'label.busRoutes': "Bus routes", 'bus.show': "🚌 Show bus routes",
     'bus.title': "Show bus routes and stops for counties this map covers transit for",
@@ -1083,6 +1088,9 @@ const I18N = {
     'nb.pattern': "Hoy: {count} horarios, de {first} a {last}", 'nb.gap': "normalmente cada {gap}", 'nb.noservice': "Hoy no hay servicio aquí.",
     'nb.map': "Ver esta parada y autobuses en vivo en el mapa", 'nb.call': "Confirma con {name}: {phone}",
     'nb.est': "~ indica una hora estimada a partir de las paradas con horario antes y después. Llega temprano.",
+    'nb.alertOn': "🔔 Avísame cuándo salir", 'nb.alertOff': "🔕 Desactivar avisos",
+    'nb.alertNote': "Los avisos funcionan mientras el mapa está abierto o hace poco en segundo plano. El teléfono puede pausarlo, y no llega nada si está cerrado. No dependas solo de este aviso.",
+    'nb.alertBlocked': "Las notificaciones están bloqueadas o no se admiten aquí. Permítelas para este sitio. En iPhone, primero añade el mapa a la pantalla de inicio.",
     'nb.caveat': "Horarios programados, no predicciones en vivo. Hay feriados y retrasos: llega temprano. El tiempo a pie es aproximado.",
     'label.busRoutes': "Rutas de autobús", 'bus.show': "🚌 Mostrar rutas de autobús",
     'bus.title': "Mostrar rutas y paradas de autobús para los condados que este mapa cubre",
@@ -1783,6 +1791,45 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   const nbOut = document.getElementById('nextBusOut');
   const nbAlert = document.getElementById('nextBusAlert');
   let nbWatch = null, nbTimer = null, nbLoc = null, nbProblem = null, nbState = null;
+  const nbAlertBtn = document.getElementById('busAlertBtn');
+  const nbAlertNote = document.getElementById('busAlertNote');
+  const NB_ALERT_KEY = 'ptf_busAlerts';
+  let nbAlerts = false, nbBlocked = false;
+  const nbSent = new Map(); // one notification per bus
+
+  function nbAlertUi(){
+    nbAlertBtn.hidden = nbOut.hidden;
+    nbAlertNote.hidden = nbOut.hidden || (!nbAlerts && !nbBlocked);
+    nbAlertBtn.textContent = t(nbAlerts ? 'nb.alertOff' : 'nb.alertOn');
+    nbAlertBtn.setAttribute('aria-pressed', String(nbAlerts));
+    nbAlertNote.textContent = t(nbBlocked ? 'nb.alertBlocked' : 'nb.alertNote');
+  }
+  function nbRemember(on){
+    try { on ? localStorage.setItem(NB_ALERT_KEY, '1') : localStorage.removeItem(NB_ALERT_KEY); } catch(e){ /* private mode */ }
+  }
+  const nbCanNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
+
+  function nbNotify(){
+    if (!nbAlerts || !nbLoc) return;
+    const now = nbNow();
+    const due = BusNext.dueAlert(BUS_DATA, nbLoc, now);
+    if (!due || !BusNext.isNewAlert(nbSent, due)) return;
+    const title = nbText(due.advice.state === 'now' ? 'nb.now' : 'nb.soon', { min:nbDuration(due.advice.leaveIn) });
+    const body = nbText('nb.bus', { route:nbRoute(due.dep.route), time:nbClock(due.dep, now), wait:nbDuration(due.dep.wait) }) + ' · ' + due.stop.name;
+    nbAlert.textContent = title + '. ' + body;
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+    // Android only allows notifications through the service worker.
+    navigator.serviceWorker.ready
+      .then(reg => reg.showNotification(title, { body, tag:'ptf-next-bus', renotify:true, vibrate:[300,150,300], icon:'icon-192.png' }))
+      .catch(() => {});
+  }
+
+  nbAlertBtn.addEventListener('click', async () => {
+    if (nbAlerts){ nbAlerts = false; nbRemember(false); nbAlertUi(); return; }
+    // Permission can only be asked for from a tap.
+    const ok = nbCanNotify() && (await Notification.requestPermission()) === 'granted';
+    nbAlerts = ok; nbBlocked = !ok; nbRemember(ok); nbAlertUi(); nbNotify();
+  });
 
   const nbText = (key, vars) => t(key).replace(/\{(\w+)\}/g, (_, k) => vars[k]);
   const nbNow = () => BusNext.nowInZone(new Date(), BUS_DATA.agencyTimezone);
@@ -1846,7 +1893,9 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   }
 
   function renderNextBus(){
+    nbAlertUi();
     if (nbOut.hidden) return;
+    nbNotify();
     nbBtn.textContent = t('nb.close');
     if (!nbLoc){ nbOut.innerHTML = `<div class="nb-card">${esc(t(nbProblem || 'nb.locating'))}</div>`; return; }
     const found = BusNext.nearby(BUS_DATA, nbLoc);
@@ -1869,7 +1918,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     // Buzz and announce once when the nearest timed bus turns into "leave now".
     const top = cards[0];
     const state = top ? top.key + '|' + top.state : null;
-    if (top && top.state === 'now' && state !== nbState){
+    if (!nbAlerts && top && top.state === 'now' && state !== nbState){
       nbAlert.textContent = top.action;
       if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
     }
@@ -1902,7 +1951,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     nbOut.hidden = !open;
     nbBtn.setAttribute('aria-expanded', String(open));
     if (open){ nbStartWatch(); renderNextBus(); }
-    else { nbStopWatch(); nbLoc = nbProblem = nbState = null; nbBtn.textContent = t('nb.button'); }
+    else { nbStopWatch(); nbLoc = nbProblem = nbState = null; nbBtn.textContent = t('nb.button'); nbAlerts = nbBlocked = false; nbRemember(false); nbAlertUi(); }
   });
   nbOut.addEventListener('click', e => {
     const btn = e.target.closest('button[data-stop]');
@@ -1916,10 +1965,17 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   });
   document.addEventListener('visibilitychange', () => {
     if (nbOut.hidden) return;
+    if (nbAlerts && document.hidden) return; // keep watching so alerts can still fire
     nbStopWatch();
     if (!document.hidden){ nbStartWatch(); renderNextBus(); } // recount at once on return
   });
   window.renderNextBus = renderNextBus; // setLang() re-renders in the new language
+  // Alerts switched on before: start by itself on this visit.
+  let nbSaved = null;
+  try { nbSaved = localStorage.getItem(NB_ALERT_KEY); } catch(e){ /* private mode */ }
+  if (nbSaved && nbCanNotify() && Notification.permission === 'granted'){
+    setTimeout(() => { nbAlerts = true; nbBtn.click(); }, 0);
+  }
 } else {
   window.refreshBusLayer = () => {}; // no-op when bus-data.js didn't load
 }
