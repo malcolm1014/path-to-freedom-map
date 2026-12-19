@@ -62,6 +62,17 @@ dated, so it can be kept current instead of forgotten in a drawer.
   Fetched and transformed by `scripts/fetch-bus-data.js` with zero npm
   dependencies, matching this project's existing zero-dependency
   `scripts/` convention.
+- **Watch for my bus** (Hernando + Pasco) — tap any bus stop and choose
+  "🔔 Watch for my bus" (one route, or any route at that stop). While the
+  page is open, the phone buzzes and beeps when a matching bus is about
+  1 mile away and heading toward the stop, and again when it's a block or
+  two away; a bar at the bottom of the screen shows the closest bus the
+  whole time. Keeps the screen awake while watching and stops on its own
+  after 90 minutes. Vibration works on Android; iPhone Safari has no
+  vibration support, so there it's the sound and flashing bar. Uses the
+  same public live-bus feed the map already polls — the rider's location
+  is never used or sent anywhere. Phase 2 (alerts with the screen off)
+  would need web push from the TriBus backend.
 - **Job search** — a static deep link into
   [CareerOneStop](https://www.careeronestop.org)'s own public job
   finder, pre-filled with the selected county's seat city. No backend,
