@@ -405,6 +405,27 @@
   .bus-note .live-status{ display:block; margin-top:4px; font-size:.68rem; }
   .bus-note .live-status.ok{ color:#e6544a; }
   .bus-note .live-status.off{ color:var(--muted); }
+  /* Watch-for-my-bus: popup controls + the bar pinned to the bottom of the
+     screen while a watch is running. Bottom, not top, so it never covers
+     the Quick Exit button. Flash animation runs only on an alert. */
+  .popup .bw-box{ margin:4px 0 10px; padding-bottom:10px; border-bottom:1px solid var(--line); font-size:.72rem; }
+  .popup .bw-box b{ display:block; margin-bottom:6px; }
+  .popup .bw-box select{ width:100%; margin-bottom:6px; padding:6px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:7px; font:inherit; }
+  .popup .bw-box .bw-start{ width:100%; padding:9px; border-radius:8px; border:1px solid var(--accent); background:rgba(79,216,122,.12); color:var(--accent); font:inherit; font-weight:700; cursor:pointer; }
+  .popup .bw-box p{ color:var(--muted); margin:6px 0 0; line-height:1.4; }
+  #busWatchBar{
+    position:fixed; left:50%; transform:translateX(-50%); bottom:64px;
+    z-index:1300; width:min(560px, calc(100% - 16px)); display:flex; gap:10px; align-items:center;
+    background:rgba(10,15,12,.92); backdrop-filter:blur(8px); border:1px solid var(--accent); border-radius:12px;
+    color:var(--text); font-size:.8rem; line-height:1.35; padding:10px 12px; box-shadow:0 6px 24px rgba(0,0,0,.5);
+  }
+  @media (max-width:760px){ #busWatchBar{ bottom:calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 8px); } }
+  #busWatchBar[hidden]{ display:none; }
+  #busWatchText{ flex:1; }
+  #busWatchStop{ flex:none; padding:7px 12px; border-radius:8px; border:1px solid var(--line); background:var(--glass-2); color:var(--text); font:inherit; font-weight:600; cursor:pointer; }
+  #busWatchBar.bw-flash{ animation:bwflash .5s ease-in-out 6; }
+  @keyframes bwflash{ 50%{ background:#1e6b3a; border-color:#fff; } }
+  @media (prefers-reduced-motion: reduce){ #busWatchBar.bw-flash{ animation:none; background:#1e6b3a; } }
   .you{
     width:14px; height:14px; border-radius:50%; background:var(--accent);
     border:2px solid rgba(234,242,235,.95);
@@ -828,6 +849,11 @@
 <div id="credit-badge">Created Open Source by Savvy Security LLC @ <a href="https://www.facebook.com/savvyissecurity" target="_blank" rel="noopener">facebook.com/savvyissecurity</a></div>
 <button id="quickExitFloat" type="button" data-i18n="qe.leaveFloat" data-i18n-title="qe.title" title="Instantly leaves this site — press twice, or press Escape twice">Leave site ×2</button>
 
+<div id="busWatchBar" role="status" aria-live="assertive" hidden>
+  <span id="busWatchText"></span>
+  <button id="busWatchStop" type="button" data-i18n="watch.stop">Stop</button>
+</div>
+
 <aside id="panel">
   <header class="pad hairline">
     <div id="langToggle" role="group" aria-label="Language / Idioma">
@@ -1011,6 +1037,14 @@ const I18N = {
     'legend.toggle': "Map legend", 'legend.categories': "Categories",
     'legend.transit': "Transit", 'legend.busRoute': "Bus route",
     'legend.busStop': "Bus stop", 'legend.busLive': "Live bus position",
+    'watch.title': "Alert me when my bus is close", 'watch.anyRoute': "Any route at this stop",
+    'watch.start': "🔔 Watch for my bus", 'watch.stop': "Stop",
+    'watch.note': "Keep this page open. Your phone buzzes and beeps when the bus is about 1 mile away, and again when it's a block or two away. Your location isn't used.",
+    'watch.anyBus': "your bus", 'watch.watching': "Watching for {route} at {stop}",
+    'watch.checking': "checking live buses…", 'watch.nearest': "closest {dist}", 'watch.coming': " and coming",
+    'watch.noneYet': "no matching bus reporting yet", 'watch.offline': "live positions not updating — check your signal",
+    'watch.heads': "🚌 {route} is about {dist} away — head to the stop", 'watch.here': "🚌 {route} is almost at {stop}!",
+    'watch.ended': "Bus watch ended.", 'watch.timedOut': "Bus watch stopped after 90 minutes.",
     'label.categories': "Categories", 'search.placeholder': "Search by name or city…",
     'nearme.title': "Sort the list by distance from your location",
     'nearme.off': "◎ Near me", 'nearme.on': "◎ Near me — on", 'nearme.locating': "◎ locating…",
@@ -1057,6 +1091,14 @@ const I18N = {
     'legend.toggle': "Leyenda del mapa", 'legend.categories': "Categorías",
     'legend.transit': "Transporte", 'legend.busRoute': "Ruta de autobús",
     'legend.busStop': "Parada de autobús", 'legend.busLive': "Posición de autobús en vivo",
+    'watch.title': "Avísame cuando mi autobús esté cerca", 'watch.anyRoute': "Cualquier ruta en esta parada",
+    'watch.start': "🔔 Vigilar mi autobús", 'watch.stop': "Parar",
+    'watch.note': "Deja esta página abierta. Tu teléfono vibra y suena cuando el autobús está a una milla, y otra vez cuando está a una o dos cuadras. No se usa tu ubicación.",
+    'watch.anyBus': "tu autobús", 'watch.watching': "Vigilando {route} en {stop}",
+    'watch.checking': "revisando autobuses en vivo…", 'watch.nearest': "el más cercano a {dist}", 'watch.coming': " y acercándose",
+    'watch.noneYet': "ningún autobús de esa ruta reportando todavía", 'watch.offline': "las posiciones en vivo no se actualizan — revisa tu señal",
+    'watch.heads': "🚌 {route} está a unos {dist} — ve a la parada", 'watch.here': "🚌 ¡{route} casi llega a {stop}!",
+    'watch.ended': "Vigilancia terminada.", 'watch.timedOut': "Vigilancia detenida después de 90 minutos.",
     'label.categories': "Categorías", 'search.placeholder': "Buscar por nombre o ciudad…",
     'nearme.title': "Ordenar la lista por distancia desde tu ubicación",
     'nearme.off': "◎ Cerca de mí", 'nearme.on': "◎ Cerca de mí — activado", 'nearme.locating': "◎ localizando…",
@@ -1397,7 +1439,23 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
       <h3>${esc(stop.name)}</h3>
       <span class="tag" style="color:${getCSS('--c-transportation')}; border-color:${getCSS('--c-transportation')}">${esc(stop.agencyLabel)}</span>
       <div style="margin:8px 0">${routeChips}</div>
+      ${buildWatchBoxHtml(stop)}
       ${buildStopScheduleHtml(stop)}
+    </div>`;
+  }
+
+  /** "Watch for my bus" controls near the top of a stop popup (above the long timetable, so nobody has to scroll for it) — see WATCH FOR MY BUS below. */
+  function buildWatchBoxHtml(stop){
+    if (!stop.routes.length) return '';
+    const picker = stop.routes.length > 1
+      ? `<select class="bw-route" aria-label="${esc(t('watch.title'))}"><option value="">${esc(t('watch.anyRoute'))}</option>${
+          stop.routes.map(r => `<option value="${esc(r.routeId)}">${esc(r.shortName ? 'Route ' + r.shortName : (r.longName || 'Route'))}</option>`).join('')}</select>`
+      : '';
+    return `<div class="bw-box">
+      <b>${esc(t('watch.title'))}</b>
+      ${picker}
+      <button type="button" class="bw-start" data-stop="${esc(stop.id)}">${esc(t('watch.start'))}</button>
+      <p>${esc(t('watch.note'))}</p>
     </div>`;
   }
 
@@ -1633,6 +1691,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
           if (!seenKeys.has(key)){ busLiveLayer.removeLayer(entry.marker); liveBusMarkers.delete(key); }
         }
         ensureLiveAnimLoop();
+        checkBusWatch(buses);
         const statusEl = document.getElementById('busLiveStatus');
         if (statusEl){
           statusEl.textContent = shown ? `🔴 ${shown} bus${shown === 1 ? '' : 'es'} live right now` : 'No live buses reporting right now (outside service hours?)';
@@ -1646,6 +1705,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
         // leaving them looking exactly as fresh as they did on the last
         // real success; the status line makes the same point in words.
         consecutiveLiveFailures++;
+        watchPollFailed();
         const fadeOpacity = Math.max(0.25, 1 - consecutiveLiveFailures * 0.25);
         for (const entry of liveBusMarkers.values()) entry.marker.setOpacity(fadeOpacity);
         const statusEl = document.getElementById('busLiveStatus');
@@ -1663,7 +1723,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
   function startLiveBusPolling(activeAgencyIds){
     stopLiveBusPolling();
     fetchLiveBuses(activeAgencyIds);
-    livePollTimer = setInterval(() => fetchLiveBuses(activeAgencyIds), LIVE_POLL_MS);
+    livePollTimer = setInterval(() => fetchLiveBuses(activeAgencyIds), busWatch ? WATCH_POLL_MS : LIVE_POLL_MS);
   }
   function stopLiveBusPolling(){
     if (livePollTimer){ clearInterval(livePollTimer); livePollTimer = null; }
@@ -1674,6 +1734,249 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
     const statusEl = document.getElementById('busLiveStatus');
     if (statusEl){ statusEl.textContent = ''; }
   }
+
+  /* ============ WATCH FOR MY BUS ============
+     "Buzz me when my bus is close." A rider taps a stop, picks a route (or
+     any route serving that stop), and this checks every live-position poll
+     for a matching bus heading toward the stop. Two alerts per watch:
+       - heads-up at ~1 mile ("head to the stop"),
+       - almost-here at ~2 blocks.
+     Each alert vibrates (Android — iPhone Safari has no Vibration API, so
+     there it's the sound + flashing bar), beeps, flashes the watch bar, and
+     shows a system notification if the rider allowed notifications.
+
+     Works only while this page is open (Phase 1) — a web page can't run
+     with the phone locked. The screen is kept awake (Wake Lock API) for the
+     length of the watch so it keeps working in a pocket-but-unlocked phone.
+     Privacy: nothing new leaves the device. The live feed is the same
+     public all-buses list the map already fetches; matching and distance
+     math happen here, and the rider's own location is never used.
+
+     Route matching: Pasco's live feed carries the GTFS route id directly;
+     Hernando's (Passio) only gives "Route 3"-style names, and three
+     Hernando routes are color-named in GTFS (Blue/Green/Purple) with no
+     number to match on. matchLiveBusRoute() handles the numbered ones; for
+     the rest, a bus counts as on the watched route when it sits within
+     ~80m of that route's own drawn shape. Corridors two routes share can
+     occasionally match the wrong one — worst case an early buzz, never a
+     missed bus.
+
+     "Heading toward the stop" = its straight-line distance shrank since
+     the last poll (or, on the very first sighting, its reported course
+     points at the stop). A bus that just pulled away is close but getting
+     farther, so it never alerts. */
+  const WATCH_FAR_M = 1609;            // ~1 mile — "head to the stop"
+  const WATCH_NEAR_M = 400;            // ~2 blocks — "almost here"
+  const WATCH_AT_STOP_M = 120;         // close enough to count regardless of direction
+  const WATCH_SHAPE_MATCH_M = 80;
+  const WATCH_POLL_MS = 10000;         // faster than the map's 20s while watching — a bus covers ~400m in 30s at speed
+  const WATCH_MAX_MS = 90 * 60 * 1000; // give up after 90 min so a forgotten watch can't drain a battery all day
+  const WATCH_AFTER_NEAR_MS = 8 * 60 * 1000; // end on its own a few minutes after "almost here"
+  let busWatch = null;
+  let watchWakeLock = null;
+  let watchAudioCtx = null;
+  const watchBarEl = document.getElementById('busWatchBar');
+  const watchBarTextEl = document.getElementById('busWatchText');
+
+  function fmt(key, vars){ return t(key).replace(/\{(\w+)\}/g, (_, k) => vars[k] != null ? vars[k] : ''); }
+  function metersBetween(lat1, lon1, lat2, lon2){
+    const R = 6371000, toRad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toRad, dLon = (lon2 - lon1) * toRad;
+    const a = Math.sin(dLat/2) ** 2 + Math.cos(lat1*toRad) * Math.cos(lat2*toRad) * Math.sin(dLon/2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  }
+  function bearingDeg(lat1, lon1, lat2, lon2){
+    const toRad = Math.PI / 180;
+    const y = Math.sin((lon2-lon1)*toRad) * Math.cos(lat2*toRad);
+    const x = Math.cos(lat1*toRad)*Math.sin(lat2*toRad) - Math.sin(lat1*toRad)*Math.cos(lat2*toRad)*Math.cos((lon2-lon1)*toRad);
+    return (Math.atan2(y, x) / toRad + 360) % 360;
+  }
+  /** Shortest distance (m) from a point to a route's shapePoints polyline — flat-earth projection, fine at bus-route scale. */
+  function metersToShape(lat, lon, pts){
+    if (!pts || pts.length < 2) return Infinity;
+    const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
+    let best = Infinity;
+    for (let i = 1; i < pts.length; i++){
+      const ax = (pts[i-1][1]-lon)*kx, ay = (pts[i-1][0]-lat)*ky, bx = (pts[i][1]-lon)*kx, by = (pts[i][0]-lat)*ky;
+      const dx = bx-ax, dy = by-ay, len2 = dx*dx + dy*dy;
+      const tt = len2 ? Math.max(0, Math.min(1, -(ax*dx + ay*dy) / len2)) : 0;
+      const px = ax + tt*dx, py = ay + tt*dy;
+      best = Math.min(best, Math.hypot(px, py));
+    }
+    return best;
+  }
+  /** "0.8 mi" / "900 ft" — feet under a quarter mile, since "0.1 mi" means nothing to most people standing on a sidewalk. */
+  function formatWatchDistance(m){
+    const mi = m / 1609.34;
+    return mi >= 0.25 ? `${mi.toFixed(1)} mi` : `${Math.max(50, Math.round(m * 3.281 / 50) * 50)} ft`;
+  }
+  function routeLabel(r){ return (r && (r.shortName ? `Route ${r.shortName}` : r.longName)) || 'Bus'; }
+
+  /** The watch's route ids if this live bus is on one of them, else null. */
+  function watchedRouteFor(bus){
+    if (!busWatch || bus.agencyId !== busWatch.agencyId) return null;
+    const matched = matchLiveBusRoute(bus);
+    if (matched) return busWatch.routeIds.has(matched.id) ? matched : null;
+    // Unmatched by name (e.g. Hernando's color-named routes) — fall back to geometry.
+    for (const id of busWatch.routeIds){
+      const r = BUS_DATA.routes[id];
+      if (r && metersToShape(bus.lat, bus.lon, r.shapePoints) <= WATCH_SHAPE_MATCH_M) return r;
+    }
+    return null;
+  }
+
+  function setWatchBar(text, alertLevel){
+    if (!watchBarEl) return;
+    watchBarTextEl.textContent = text;
+    watchBarEl.hidden = false;
+    document.body.classList.add('bus-watching');
+    if (alertLevel){
+      watchBarEl.classList.remove('bw-flash'); void watchBarEl.offsetWidth; // restart the animation
+      watchBarEl.classList.add('bw-flash');
+    }
+  }
+
+  function beep(times){
+    try {
+      if (!watchAudioCtx) return;
+      if (watchAudioCtx.state === 'suspended') watchAudioCtx.resume();
+      const now = watchAudioCtx.currentTime;
+      for (let i = 0; i < times; i++){
+        const osc = watchAudioCtx.createOscillator(), gain = watchAudioCtx.createGain();
+        osc.type = 'square'; osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, now + i*0.45);
+        gain.gain.exponentialRampToValueAtTime(0.25, now + i*0.45 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i*0.45 + 0.3);
+        osc.connect(gain).connect(watchAudioCtx.destination);
+        osc.start(now + i*0.45); osc.stop(now + i*0.45 + 0.32);
+      }
+    } catch(e) { /* sound is a bonus, never fatal */ }
+  }
+
+  function fireWatchAlert(level, text){
+    const pattern = level === 'near' ? [600, 200, 600, 200, 600, 200, 900] : [400, 200, 400];
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch(e) {}
+    beep(level === 'near' ? 4 : 2);
+    setWatchBar(text, level);
+    try {
+      if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker){
+        navigator.serviceWorker.ready.then(reg => reg.showNotification('Path to Freedom', {
+          body: text, tag: 'bus-watch', renotify: true, vibrate: pattern,
+          icon: 'icon-192.png', badge: 'icon-192.png', requireInteraction: level === 'near'
+        })).catch(() => {});
+      }
+    } catch(e) {}
+  }
+
+  async function requestWatchWakeLock(){
+    try {
+      if (busWatch && 'wakeLock' in navigator && !watchWakeLock){
+        watchWakeLock = await navigator.wakeLock.request('screen');
+        watchWakeLock.addEventListener('release', () => { watchWakeLock = null; });
+      }
+    } catch(e) { /* low battery mode, unsupported browser — watch still works while the screen is on */ }
+  }
+
+  /** Called on every successful live-bus poll while a watch is active. */
+  function checkBusWatch(buses){
+    if (!busWatch) return;
+    const w = busWatch, now = Date.now();
+    if (now - w.startedAt > WATCH_MAX_MS){ stopBusWatch(t('watch.timedOut')); return; }
+    if (w.nearAt && now - w.nearAt > WATCH_AFTER_NEAR_MS){ stopBusWatch(t('watch.ended')); return; }
+
+    let closest = null, closestApproaching = null;
+    const seen = new Set();
+    for (const bus of buses){
+      if (!Number.isFinite(bus.lat) || !Number.isFinite(bus.lon)) continue;
+      const route = watchedRouteFor(bus);
+      if (!route) continue;
+      const key = `${bus.agencyId}:${bus.busId}`;
+      seen.add(key);
+      const d = metersBetween(bus.lat, bus.lon, w.stop.lat, w.stop.lon);
+      const prev = w.lastDist.get(key);
+      w.lastDist.set(key, d);
+      let approaching;
+      if (prev != null) approaching = d < prev - 10;
+      else approaching = Number.isFinite(bus.course) && bus.course !== 0 &&
+        Math.abs(((bus.course - bearingDeg(bus.lat, bus.lon, w.stop.lat, w.stop.lon)) + 540) % 360 - 180) < 70;
+      if (d <= WATCH_AT_STOP_M) approaching = true;
+      const c = { d, route, approaching };
+      if (!closest || d < closest.d) closest = c;
+      if (approaching && (!closestApproaching || d < closestApproaching.d)) closestApproaching = c;
+    }
+    for (const key of w.lastDist.keys()) if (!seen.has(key)) w.lastDist.delete(key);
+
+    const hit = closestApproaching;
+    if (hit && !w.nearFired && hit.d <= WATCH_NEAR_M){
+      w.nearFired = w.farFired = true; w.nearAt = now;
+      fireWatchAlert('near', fmt('watch.here', { route: routeLabel(hit.route), stop: w.stop.name }));
+      return;
+    }
+    if (hit && !w.farFired && hit.d <= WATCH_FAR_M){
+      w.farFired = true;
+      fireWatchAlert('far', fmt('watch.heads', { route: routeLabel(hit.route), dist: formatWatchDistance(hit.d) }));
+      return;
+    }
+    if (w.nearFired) return; // keep the "almost here" message up until it ends
+    const head = fmt('watch.watching', { route: w.label, stop: w.stop.name });
+    if (closest){
+      const dir = closest.approaching ? t('watch.coming') : '';
+      setWatchBar(`${head} · ${fmt('watch.nearest', { dist: formatWatchDistance(closest.d) })}${dir}`);
+    } else {
+      setWatchBar(`${head} · ${t('watch.noneYet')}`);
+    }
+  }
+
+  function watchPollFailed(){
+    if (busWatch && !busWatch.nearFired) setWatchBar(`${fmt('watch.watching', { route: busWatch.label, stop: busWatch.stop.name })} · ${t('watch.offline')}`);
+  }
+
+  function startBusWatch(stopId, routeId){
+    const stop = BUS_DATA.stops[stopId];
+    if (!stop) return;
+    const stopRouteIds = stop.routes.map(r => r.routeId);
+    const routeIds = new Set(routeId && stopRouteIds.includes(routeId) ? [routeId] : stopRouteIds);
+    const label = routeIds.size === 1 ? routeLabel(BUS_DATA.routes[[...routeIds][0]]) : t('watch.anyBus');
+    busWatch = { stop, agencyId: stop.agencyId, routeIds, label, startedAt: Date.now(), farFired:false, nearFired:false, nearAt:0, lastDist: new Map() };
+
+    // Everything that needs a user gesture happens here, inside the tap.
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC && !watchAudioCtx) watchAudioCtx = new AC();
+      if (watchAudioCtx && watchAudioCtx.state === 'suspended') watchAudioCtx.resume();
+    } catch(e) {}
+    try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch(e) {}
+    try { if (navigator.vibrate) navigator.vibrate(60); } catch(e) {} // tiny confirmation buzz
+    requestWatchWakeLock();
+
+    setWatchBar(`${fmt('watch.watching', { route: label, stop: stop.name })} · ${t('watch.checking')}`);
+    map.closePopup();
+    if (!busLayerOn) busToggleEl.click(); else refreshBusLayer(); // (re)starts polling at the faster watch rate
+  }
+
+  function stopBusWatch(finalMsg){
+    if (!busWatch) return;
+    busWatch = null;
+    try { if (watchWakeLock) watchWakeLock.release(); } catch(e) {}
+    watchWakeLock = null;
+    if (finalMsg){
+      setWatchBar(finalMsg);
+      setTimeout(() => { if (!busWatch){ watchBarEl.hidden = true; document.body.classList.remove('bus-watching'); } }, 5000);
+    } else {
+      watchBarEl.hidden = true;
+      document.body.classList.remove('bus-watching');
+    }
+    if (busLayerOn) refreshBusLayer(); // back to the normal poll rate
+  }
+
+  document.addEventListener('click', e => {
+    const btn = e.target.closest && e.target.closest('.bw-start');
+    if (!btn) return;
+    const box = btn.closest('.bw-box');
+    const sel = box && box.querySelector('.bw-route');
+    startBusWatch(btn.getAttribute('data-stop'), sel ? sel.value : '');
+  });
+  document.getElementById('busWatchStop').addEventListener('click', () => stopBusWatch());
 
   /** Shows only the agency(ies) relevant to the current county filter — both when "All Florida" or a bus-covered county is selected, none (with an explanatory note) when a non-covered county is selected. Re-run from selectCounty() on every change, and immediately on toggle-on. */
   function refreshBusLayer(){
@@ -1700,7 +2003,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
       if (show){ if (!map.hasLayer(routeGroup)) map.addLayer(routeGroup); if (!map.hasLayer(stopGroup)) map.addLayer(stopGroup); }
       else { if (map.hasLayer(routeGroup)) map.removeLayer(routeGroup); if (map.hasLayer(stopGroup)) map.removeLayer(stopGroup); }
     }
-    if (activeAgencyIds.size){
+    if (activeAgencyIds.size || busWatch){ // an active bus watch keeps polling even if the county filter moved elsewhere
       if (!map.hasLayer(busLiveLayer)) map.addLayer(busLiveLayer);
       startLiveBusPolling(activeAgencyIds);
     } else {
@@ -1719,6 +2022,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
       }
       if (map.hasLayer(busLiveLayer)) map.removeLayer(busLiveLayer);
       stopLiveBusPolling();
+      stopBusWatch();
     }
     refreshBusLayer();
     updateClearFiltersVisibility();
@@ -1729,8 +2033,9 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
      one is looking at. Resumes on return if the layer is still meant to
      be on. */
   document.addEventListener('visibilitychange', () => {
+    if (busWatch && !document.hidden) requestWatchWakeLock(); // the OS drops a wake lock whenever the page is hidden
     if (!busLayerOn) return;
-    if (document.hidden) stopLiveBusPolling();
+    if (document.hidden){ if (!busWatch) stopLiveBusPolling(); } // a bus watch keeps checking for as long as the browser lets it
     else refreshBusLayer();
   });
 

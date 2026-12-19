@@ -17,7 +17,7 @@
    - Everything else (Nominatim reverse-geocode, the CareerOneStop jobs
      API) is intentionally left alone — that data is meant to be live. */
 
-const CACHE_VERSION = 'ptf-v3';
+const CACHE_VERSION = 'ptf-v4';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const CDN_CACHE = `${CACHE_VERSION}-cdn`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
@@ -104,4 +104,17 @@ self.addEventListener('fetch', event => {
       }).catch(() => caches.match(req))
     );
   }
+});
+
+/* Tapping a "Watch for my bus" alert (see index.html, WATCH FOR MY BUS)
+   brings the already-open map back to the front instead of opening a
+   second copy — the watch only exists in that open page. */
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+      for (const c of list) if ('focus' in c) return c.focus();
+      return self.clients.openWindow ? self.clients.openWindow('./index.html') : undefined;
+    })
+  );
 });
