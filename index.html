@@ -362,6 +362,13 @@
   #busToggle:hover{ color:var(--text); }
   #busToggle[aria-pressed="true"]{ color:var(--accent); border-color:var(--accent); }
   #busToggle:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  #nextBusBtn{ font:inherit; font-size:.86rem; font-weight:600; width:100%; padding:10px; margin-bottom:8px; cursor:pointer;
+    background:none; color:var(--accent); border:1px solid var(--accent); border-radius:10px; }
+  #nextBusBtn:focus-visible, .nb-link:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  .nb-card{ border:1px solid var(--muted); border-radius:10px; padding:10px; margin-bottom:8px; font-size:.8rem; line-height:1.5; }
+  .nb-action{ font-size:1rem; font-weight:700; color:var(--accent); }
+  .nb-muted{ color:var(--muted); font-size:.72rem; }
+  .nb-link{ font:inherit; background:none; border:0; padding:4px 0; color:var(--accent); text-decoration:underline; cursor:pointer; text-align:left; }
   .bus-note{ font-size:.71rem; color:var(--muted); line-height:1.5; margin-top:8px; }
   .bus-route-line{ transition:opacity .15s ease; }
   .bus-stop-dot{
@@ -883,6 +890,9 @@
 
   <div class="pad hairline" id="busSection" hidden>
     <div class="label" data-i18n="label.busRoutes">Bus routes</div>
+    <button id="nextBusBtn" type="button" aria-expanded="false" data-i18n="nb.button">🚏 Next bus near me</button>
+    <div id="nextBusOut" hidden></div>
+    <span id="nextBusAlert" role="status" style="position:absolute;left:-9999px"></span>
     <button id="busToggle" type="button" aria-pressed="false" data-i18n="bus.show" data-i18n-title="bus.title" title="Show bus routes and stops for counties this map covers transit for">🚌 Show bus routes</button>
     <p class="bus-note" id="busNote"></p>
   </div>
@@ -953,7 +963,8 @@
      fails to load, BUS_DATA is simply undefined and the "Bus routes" toggle
      stays hidden — see the BUS_DATA guard further down, same non-fatal
      pattern as the Fuse.js CDN check. -->
-<script src="bus-data.js?v=20260918a"></script>
+<script src="bus-data.js?v=20261219a"></script>
+<script src="bus-next.js?v=20261219a"></script>
 <!-- ZIP code -> county lookup for the county search box (scripts/fetch-fl-zip-counties.js,
      US Census Bureau ZCTA-county crosswalk). Optional — if this fails to load,
      the county search box just falls back to name-only matching. -->
@@ -1003,6 +1014,17 @@ const I18N = {
     'jobs.attribution': 'Job search via <a href="https://www.careeronestop.org" target="_blank" rel="noopener">CareerOneStop</a>, sponsored by the U.S. Dept. of Labor.',
     'jobs.pickCounty': "Pick a county above to search local jobs.",
     'jobs.searchNear': "Search current jobs near",
+    'nb.button': "🚏 Next bus near me", 'nb.close': "✕ Close next bus",
+    'nb.locating': "Finding where you are…", 'nb.blocked': "Location is blocked. Allow location for this site, or show bus routes and tap a stop for its times.",
+    'nb.unavailable': "Can't get your location right now. Still trying. You can also show bus routes and tap a stop.",
+    'nb.outside': "No mapped bus stop within 10 miles. Bus times here cover Hernando and Pasco counties only.",
+    'nb.closest': "Closest stop", 'nb.notimes': "No times are published for this stop. Buses on {routes} pass it. The stops below have set times.",
+    'nb.walk': "about {min} min walk ({mi} mi)", 'nb.leave': "Leave in {min}", 'nb.soon': "Get ready. Leave in {min}",
+    'nb.now': "Leave now", 'nb.until': "No bus here until {time}", 'nb.miss': "Too far to walk in time", 'nb.bus': "{route} at {time}, in {wait}", 'nb.to': "to {place}",
+    'nb.toosoon': "Too soon to reach on foot: {times}", 'nb.later': "After that: {times}", 'nb.none': "No scheduled buses in the next week.",
+    'nb.pattern': "Today: {count} times, {first} to {last}", 'nb.gap': "usually every {gap}", 'nb.noservice': "No service here today.",
+    'nb.map': "Show this stop and live buses on the map", 'nb.call': "Check with {name}: {phone}",
+    'nb.caveat': "Scheduled times, not live arrival predictions. Holidays and delays happen: get there early. Walk time is an estimate.",
     'label.busRoutes': "Bus routes", 'bus.show': "🚌 Show bus routes",
     'bus.title': "Show bus routes and stops for counties this map covers transit for",
     'clearFilters.btn': "✕ Clear all filters",
@@ -1049,6 +1071,17 @@ const I18N = {
     'jobs.attribution': 'Búsqueda de empleo a través de <a href="https://www.careeronestop.org" target="_blank" rel="noopener">CareerOneStop</a>, patrocinado por el Departamento de Trabajo de EE. UU.',
     'jobs.pickCounty': "Elige un condado arriba para buscar empleos locales.",
     'jobs.searchNear': "Buscar empleos actuales cerca de",
+    'nb.button': "🚏 Próximo autobús cerca de mí", 'nb.close': "✕ Cerrar próximo autobús",
+    'nb.locating': "Buscando tu ubicación…", 'nb.blocked': "La ubicación está bloqueada. Permítela para este sitio, o muestra las rutas y toca una parada para ver sus horarios.",
+    'nb.unavailable': "No se puede obtener tu ubicación ahora. Seguimos intentando. También puedes mostrar las rutas y tocar una parada.",
+    'nb.outside': "No hay parada en el mapa a menos de 10 millas. Los horarios cubren solo los condados de Hernando y Pasco.",
+    'nb.closest': "Parada más cercana", 'nb.notimes': "Esta parada no tiene horarios publicados. Pasan por ella: {routes}. Las paradas de abajo sí tienen horario.",
+    'nb.walk': "unos {min} min a pie ({mi} mi)", 'nb.leave': "Sal en {min}", 'nb.soon': "Prepárate. Sal en {min}",
+    'nb.now': "Sal ahora", 'nb.until': "No hay autobús aquí hasta {time}", 'nb.miss': "No llegas a pie a tiempo", 'nb.bus': "{route} a las {time}, en {wait}", 'nb.to': "hacia {place}",
+    'nb.toosoon': "Demasiado pronto para llegar a pie: {times}", 'nb.later': "Después: {times}", 'nb.none': "No hay autobuses programados en la próxima semana.",
+    'nb.pattern': "Hoy: {count} horarios, de {first} a {last}", 'nb.gap': "normalmente cada {gap}", 'nb.noservice': "Hoy no hay servicio aquí.",
+    'nb.map': "Ver esta parada y autobuses en vivo en el mapa", 'nb.call': "Confirma con {name}: {phone}",
+    'nb.caveat': "Horarios programados, no predicciones en vivo. Hay feriados y retrasos: llega temprano. El tiempo a pie es aproximado.",
     'label.busRoutes': "Rutas de autobús", 'bus.show': "🚌 Mostrar rutas de autobús",
     'bus.title': "Mostrar rutas y paradas de autobús para los condados que este mapa cubre",
     'clearFilters.btn': "✕ Borrar todos los filtros",
@@ -1131,6 +1164,7 @@ function setLang(lang){
   renderQuickRef();
   refreshJobsForCounty();
   rebuildLegendContent();
+  if (window.renderNextBus) window.renderNextBus();
 }
 document.getElementById('langToggle').addEventListener('click', e => {
   const btn = e.target.closest('button[data-lang]');
@@ -1334,7 +1368,7 @@ const busSectionEl = document.getElementById('busSection');
 const busToggleEl = document.getElementById('busToggle');
 const busNoteEl = document.getElementById('busNote');
 
-if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
+if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && typeof BusNext !== 'undefined'){
   busSectionEl.hidden = false;
 
   /* Reverses scripts/fetch-bus-data.js's compactForWire() string-pool
@@ -1362,7 +1396,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
   /** A service "belongs" to a DOW_GROUPS bucket if it runs on ANY day in that bucket — a service that runs all 7 days shows under all three, which is correct (there really is service every day), not a bug. */
   function serviceMatchesGroup(serviceId, days){
     const svc = BUS_DATA.services[serviceId];
-    return svc ? days.some(d => svc[d]) : false;
+    return BusNext.serviceOnDays(svc, days, BusNext.nowInZone(new Date(), BUS_DATA.agencyTimezone).ymd);
   }
 
   function buildStopScheduleHtml(stop){
@@ -1397,6 +1431,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
       <h3>${esc(stop.name)}</h3>
       <span class="tag" style="color:${getCSS('--c-transportation')}; border-color:${getCSS('--c-transportation')}">${esc(stop.agencyLabel)}</span>
       <div style="margin:8px 0">${routeChips}</div>
+      ${buildNextLineHtml(stop)}
       ${buildStopScheduleHtml(stop)}
     </div>`;
   }
@@ -1467,13 +1502,15 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
     busRouteLineByRouteId[route.id] = line;
   }
 
+  const busStopMarkerById = {};
   for (const stop of Object.values(BUS_DATA.stops)){
     if (stop.lat == null || stop.lon == null) continue;
     const s = isMobile() ? 13 : 10;
     const icon = L.divIcon({ className:'', iconSize:[s,s], iconAnchor:[s/2,s/2], popupAnchor:[0,-(s/2)-2],
       html:`<div class="bus-stop-dot" style="--pc:${getCSS('--c-transportation')}"></div>` });
     const m = L.marker([stop.lat, stop.lon], { icon });
-    m.bindPopup(buildStopPopupHtml(stop), { maxWidth:320 });
+    m.bindPopup(() => buildStopPopupHtml(stop), { maxWidth:320, maxHeight:320 });
+    busStopMarkerById[stop.id] = m;
     m.addTo(busStopClustersByAgency[stop.agencyId]);
   }
 
@@ -1735,6 +1772,149 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops){
   });
 
   window.refreshBusLayer = refreshBusLayer; // called from selectCounty() below
+
+  /* ============ NEXT BUS NEAR ME ============
+     Follows the rider (watchPosition) and re-counts every 15s while open.
+     The location stays in this page: nothing here sends it anywhere. */
+  const nbBtn = document.getElementById('nextBusBtn');
+  const nbOut = document.getElementById('nextBusOut');
+  const nbAlert = document.getElementById('nextBusAlert');
+  let nbWatch = null, nbTimer = null, nbLoc = null, nbProblem = null, nbState = null;
+
+  const nbText = (key, vars) => t(key).replace(/\{(\w+)\}/g, (_, k) => vars[k]);
+  const nbNow = () => BusNext.nowInZone(new Date(), BUS_DATA.agencyTimezone);
+  const nbRoute = r => r.shortName || r.longName || 'Route';
+  function nbDuration(min){
+    if (min < 60) return `${min} min`;
+    const h = Math.floor(min / 60), m = min % 60;
+    return m ? `${h} h ${m} min` : `${h} h`;
+  }
+  /* Clock time, with the weekday when it isn't today. */
+  function nbClock(dep, now){
+    const total = now.minutes + dep.wait;
+    const days = Math.floor(total / 1440);
+    const time = formatMinutes(total % 1440);
+    if (!days) return time;
+    const d = BusNext.addDays(now.ymd, days);
+    const date = new Date(Date.UTC(+d.slice(0,4), +d.slice(4,6) - 1, +d.slice(6,8)));
+    return `${date.toLocaleDateString(currentLang, { weekday:'short', timeZone:'UTC' })} ${time}`;
+  }
+
+  function buildNextLineHtml(stop){
+    const now = nbNow();
+    const next = BusNext.nextDepartures(BUS_DATA, stop, now, 3);
+    if (!next.length) return '';
+    return `<p class="bus-times">${next.map(d => esc(nbText('nb.bus', { route:nbRoute(d.route), time:nbClock(d, now), wait:nbDuration(d.wait) }))).join('<br>')}</p>`;
+  }
+
+  function nbStopCard(item, now){
+    const { stop, walk } = item;
+    // Look far enough ahead to get past buses that are too soon to walk to.
+    const deps = BusNext.nextDepartures(BUS_DATA, stop, now, 40);
+    const at = deps.findIndex(d => d.wait >= walk);
+    const best = at >= 0 ? deps[at] : null;
+    const missed = at >= 0 ? deps.slice(0, at) : deps.slice(0, 3);
+    const advice = best ? BusNext.advise(best.wait, walk) : { state: deps.length ? 'miss' : 'none' };
+    const action = advice.state === 'none' ? t('nb.none') : advice.leaveIn >= 360 ? nbText('nb.until', { time:nbClock(best, now) }) : nbText('nb.' + (advice.state === 'relax' ? 'leave' : advice.state), { min:nbDuration(advice.leaveIn || 0) });
+    const list = ds => ds.map(d => `${nbRoute(d.route)} ${nbClock(d, now)}`).join(', ');
+    const pattern = BusNext.dayPattern(BUS_DATA, stop, now.ymd);
+    const patternText = pattern
+      ? nbText('nb.pattern', { count:pattern.count, first:formatMinutes(pattern.first), last:formatMinutes(pattern.last) }) +
+        (pattern.gap ? ', ' + nbText('nb.gap', { gap:nbDuration(pattern.gap) }) : '')
+      : t('nb.noservice');
+    const html = `<div class="nb-card">
+      <div class="nb-action">${esc(action)}</div>
+      ${best ? `<div>${esc(nbText('nb.bus', { route:nbRoute(best.route), time:nbClock(best, now), wait:nbDuration(best.wait) }))}${best.headsign ? ' ' + esc(nbText('nb.to', { place:best.headsign })) : ''}</div>` : ''}
+      <div><b>${esc(stop.name)}</b></div>
+      <div class="nb-muted">${esc(nbText('nb.walk', { min:walk, mi:item.miles.toFixed(1) }))}</div>
+      ${missed.length ? `<div class="nb-muted">${esc(nbText('nb.toosoon', { times:list(missed.slice(-3)) }))}</div>` : ''}
+      ${best && deps.length > at + 1 ? `<div>${esc(nbText('nb.later', { times:list(deps.slice(at + 1, at + 4)) }))}</div>` : ''}
+      <div class="nb-muted">${esc(patternText)}</div>
+      <button type="button" class="nb-link" data-stop="${esc(stop.id)}">${esc(t('nb.map'))}</button>
+    </div>`;
+    return { html, state: advice.state, key: stop.id + (best ? '|' + (now.minutes + best.wait) % 1440 : ''), action };
+  }
+
+  /* Phone numbers come from this map's own verified transportation listings. */
+  function nbContact(county){
+    const r = RESOURCES.find(x => x.category === 'transportation' && x.county === county && x.phone && /transit|thebus|gopasco|public transportation/i.test(x.name));
+    return r ? `<div>${esc(nbText('nb.call', { name:r.name, phone:r.phone }))}</div>` : '';
+  }
+
+  function renderNextBus(){
+    if (nbOut.hidden) return;
+    nbBtn.textContent = t('nb.close');
+    if (!nbLoc){ nbOut.innerHTML = `<div class="nb-card">${esc(t(nbProblem || 'nb.locating'))}</div>`; return; }
+    const found = BusNext.nearby(BUS_DATA, nbLoc);
+    if (!found){ nbOut.innerHTML = `<div class="nb-card">${esc(t('nb.outside'))}</div>`; return; }
+    const now = nbNow();
+    let html = '';
+    const c = found.closest;
+    if (!c.stop.routes.some(r => r.arrivals.length)){
+      html += `<div class="nb-card"><div class="nb-muted">${esc(t('nb.closest'))}</div><div><b>${esc(c.stop.name)}</b></div>
+        <div class="nb-muted">${esc(nbText('nb.walk', { min:c.walk, mi:c.miles.toFixed(1) }))}</div>
+        <div>${esc(nbText('nb.notimes', { routes:c.stop.routes.map(nbRoute).join(', ') || '—' }))}</div>
+        <button type="button" class="nb-link" data-stop="${esc(c.stop.id)}">${esc(t('nb.map'))}</button></div>`;
+    }
+    const cards = found.timed.map(item => nbStopCard(item, now));
+    html += cards.map(x => x.html).join('');
+    const county = BUS_DATA.agencies[c.stop.agencyId].county;
+    html += `${nbContact(county)}<p class="nb-muted">${esc(t('nb.caveat'))}</p>`;
+    nbOut.innerHTML = html;
+    // Buzz and announce once when the nearest timed bus turns into "leave now".
+    const top = cards[0];
+    const state = top ? top.key + '|' + top.state : null;
+    if (top && top.state === 'now' && state !== nbState){
+      nbAlert.textContent = top.action;
+      if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+    }
+    nbState = state;
+  }
+
+  function nbStartWatch(){
+    if (!navigator.geolocation){ nbProblem = 'nb.blocked'; renderNextBus(); return; }
+    nbWatch = navigator.geolocation.watchPosition(
+      pos => {
+        const loc = { lat:pos.coords.latitude, lng:pos.coords.longitude };
+        // Ignore GPS jitter (under about 80 ft) so cards don't flicker.
+        const moved = !nbLoc || BusNext.miles(nbLoc, loc) > 0.015;
+        nbProblem = null;
+        if (moved){ nbLoc = loc; renderNextBus(); }
+      },
+      err => { nbProblem = err.code === 1 ? 'nb.blocked' : 'nb.unavailable'; if (err.code === 1) nbLoc = null; renderNextBus(); },
+      { enableHighAccuracy:true, maximumAge:15000, timeout:20000 }
+    );
+    nbTimer = setInterval(renderNextBus, 15000);
+  }
+  function nbStopWatch(){
+    if (nbWatch != null) navigator.geolocation.clearWatch(nbWatch);
+    if (nbTimer) clearInterval(nbTimer);
+    nbWatch = nbTimer = null;
+  }
+
+  nbBtn.addEventListener('click', () => {
+    const open = nbOut.hidden;
+    nbOut.hidden = !open;
+    nbBtn.setAttribute('aria-expanded', String(open));
+    if (open){ nbStartWatch(); renderNextBus(); }
+    else { nbStopWatch(); nbLoc = nbProblem = nbState = null; nbBtn.textContent = t('nb.button'); }
+  });
+  nbOut.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-stop]');
+    if (!btn) return;
+    const stop = BUS_DATA.stops[btn.dataset.stop], marker = busStopMarkerById[btn.dataset.stop];
+    if (!busLayerOn) busToggleEl.click();
+    if (isMobile()) setMobileView('map');
+    const group = busStopClustersByAgency[stop.agencyId];
+    if (!map.hasLayer(group)) map.addLayer(group); // county filter may have hidden this agency
+    setTimeout(() => group.zoomToShowLayer(marker, () => marker.openPopup()), 250);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (nbOut.hidden) return;
+    nbStopWatch();
+    if (!document.hidden){ nbStartWatch(); renderNextBus(); } // recount at once on return
+  });
+  window.renderNextBus = renderNextBus; // setLang() re-renders in the new language
 } else {
   window.refreshBusLayer = () => {}; // no-op when bus-data.js didn't load
 }

@@ -1,0 +1,121 @@
+/* "Next bus near me" logic — pure functions over BUS_DATA (bus-data.js), no
+   DOM, so scripts/test-bus-next.js can run it under Node. All times are
+   SCHEDULED times from the agencies' GTFS feeds, not live predictions. */
+(function (root) {
+  const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const DETOUR = 1.3;     // street distance vs straight line
+  const WALK_MPH = 3;
+  const BUFFER_MIN = 3;   // be at the stop this early
+  const MAX_MILES = 10;   // farther than this = not a covered area
+
+  function miles(a, b) {
+    const R = 3958.8, toR = d => d * Math.PI / 180;
+    const s = Math.sin(toR(b.lat - a.lat) / 2) ** 2 +
+      Math.cos(toR(a.lat)) * Math.cos(toR(b.lat)) * Math.sin(toR(b.lng - a.lng) / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(s));
+  }
+  const walkMinutes = mi => Math.ceil(mi * DETOUR / WALK_MPH * 60);
+
+  /* Wall clock in the AGENCY's timezone, whatever the phone is set to. */
+  function nowInZone(date, timeZone) {
+    const p = {};
+    for (const x of new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric',
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(date)) p[x.type] = x.value;
+    return { ymd: p.year + p.month + p.day, minutes: Number(p.hour) % 24 * 60 + Number(p.minute) };
+  }
+
+  const toUTC = ymd => new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8)));
+  const dayName = ymd => DAYS[toUTC(ymd).getUTCDay()];
+  function addDays(ymd, n) {
+    const d = toUTC(ymd);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10).replace(/-/g, '');
+  }
+
+  function serviceRuns(svc, ymd) {
+    if (!svc) return false;
+    if (svc.removedDates.includes(ymd)) return false;
+    if (svc.addedDates.includes(ymd)) return true;
+    if (svc.startDate && ymd < svc.startDate) return false;
+    if (svc.endDate && ymd > svc.endDate) return false;
+    return !!svc[dayName(ymd)];
+  }
+
+  /* For the weekday/Saturday/Sunday timetable in a stop popup. Some feeds
+     (GoPasco) set no weekday flags and list every service date instead. */
+  function serviceOnDays(svc, days, today) {
+    if (!svc) return false;
+    if (DAYS.some(d => svc[d])) return days.some(d => svc[d]);
+    return svc.addedDates.some(ymd => ymd >= today && days.includes(dayName(ymd)));
+  }
+
+  /* Every scheduled departure at a stop on one service date. */
+  function departuresOn(data, stop, ymd) {
+    const seen = new Set(), out = [];
+    for (const route of stop.routes) {
+      for (const a of route.arrivals) {
+        const serviceId = data.stringPool[a[1]], headsign = data.stringPool[a[2]], minutes = Math.floor(a[3]);
+        if (!serviceRuns(data.services[serviceId], ymd)) continue;
+        const key = route.routeId + '|' + minutes + '|' + headsign;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ route, headsign, minutes });
+      }
+    }
+    return out.sort((a, b) => a.minutes - b.minutes);
+  }
+
+  /* Next departures from `now`, including yesterday's after-midnight trips,
+     looking up to a week ahead. `wait` is minutes from now. */
+  function nextDepartures(data, stop, now, limit = 4) {
+    const out = [];
+    for (let day = -1; day <= 7; day++) {
+      const ymd = addDays(now.ymd, day);
+      for (const d of departuresOn(data, stop, ymd)) {
+        const wait = day * 1440 + d.minutes - now.minutes;
+        if (wait >= 0) out.push({ ...d, wait });
+      }
+      // day+1 can't add anything earlier than what a full day already holds.
+      if (day >= 0 && out.length >= limit) break;
+    }
+    return out.sort((a, b) => a.wait - b.wait).slice(0, limit);
+  }
+
+  /* state: relax (time to spare) | soon | now | miss (can't walk there in time) */
+  function advise(wait, walk) {
+    const leaveIn = wait - walk - BUFFER_MIN;
+    if (wait < walk) return { state: 'miss', leaveIn };
+    if (leaveIn <= 0) return { state: 'now', leaveIn: 0 };
+    return { state: leaveIn <= 5 ? 'soon' : 'relax', leaveIn };
+  }
+
+  /* When buses come to this stop on one date: first, last, typical gap. */
+  function dayPattern(data, stop, ymd) {
+    const deps = departuresOn(data, stop, ymd);
+    const times = [...new Set(deps.map(d => d.minutes))];
+    if (!times.length) return null;
+    const gaps = times.slice(1).map((m, i) => m - times[i]).sort((a, b) => a - b);
+    // A gap only means something for one route going one way.
+    const mixed = new Set(deps.map(d => d.route.routeId + '|' + d.headsign)).size > 1;
+    return { first: times[0], last: times[times.length - 1], count: times.length,
+      gap: gaps.length && !mixed ? gaps[Math.floor(gaps.length / 2)] : null };
+  }
+
+  /* closest: nearest stop of any kind. timed: nearest stops that publish
+     times (many Hernando stops don't). null if nothing within MAX_MILES. */
+  function nearby(data, loc, n = 3) {
+    const all = Object.values(data.stops)
+      .filter(s => s.lat != null && s.lon != null && s.routes.length) // 41 Hernando stops have no bus
+      .map(stop => ({ stop, miles: miles(loc, { lat: stop.lat, lng: stop.lon }) }))
+      .filter(x => x.miles <= MAX_MILES)
+      .sort((a, b) => a.miles - b.miles);
+    if (!all.length) return null;
+    for (const x of all) x.walk = walkMinutes(x.miles);
+    return { closest: all[0], timed: all.filter(x => x.stop.routes.some(r => r.arrivals.length)).slice(0, n) };
+  }
+
+  const api = { miles, walkMinutes, nowInZone, addDays, serviceRuns, serviceOnDays,
+    departuresOn, nextDepartures, advise, dayPattern, nearby };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.BusNext = api;
+})(this);

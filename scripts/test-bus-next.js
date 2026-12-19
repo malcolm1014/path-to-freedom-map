@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+/* node scripts/test-bus-next.js — checks bus-next.js on fixtures and on the
+   real bus-data.js. */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const B = require('../bus-next.js');
+
+const svc = over => ({ monday: false, tuesday: false, wednesday: false, thursday: false, friday: false,
+  saturday: false, sunday: false, startDate: null, endDate: null, addedDates: [], removedDates: [], ...over });
+const week = svc({ monday: true, tuesday: true, wednesday: true, thursday: true, friday: true,
+  startDate: '20260101', endDate: '20271231', removedDates: ['20261225'] });
+const byDate = svc({ addedDates: ['20261219'] });
+const data = {
+  stringPool: ['trip', 'wk', 'Downtown', 'dated'],
+  services: { wk: week, dated: byDate },
+  stops: {},
+};
+const stop = { id: 's', lat: 28.5, lon: -82.4, routes: [{ routeId: 'r', arrivals: [[0, 1, 2, 480], [0, 1, 2, 540], [0, 1, 2, 600], [0, 1, 2, 1450]] }] };
+
+// Timezone: 2026-12-19 03:30 UTC is still Dec 18, 10:30pm in Florida.
+assert.deepStrictEqual(B.nowInZone(new Date('2026-12-19T03:30:00Z'), 'America/New_York'), { ymd: '20261218', minutes: 1350 });
+assert.strictEqual(B.addDays('20261231', 1), '20270101');
+
+assert.ok(B.serviceRuns(week, '20261218'));
+assert.ok(!B.serviceRuns(week, '20261219'), 'Saturday');
+assert.ok(!B.serviceRuns(week, '20261225'), 'holiday removal');
+assert.ok(B.serviceRuns(byDate, '20261219'));
+assert.ok(B.serviceOnDays(byDate, ['saturday'], '20261201'), 'date-only service in popup timetable');
+assert.ok(!B.serviceOnDays(byDate, ['saturday'], '20261220'), 'past dates ignored');
+
+// Friday 8:30 -> 9:00 is next.
+assert.strictEqual(B.nextDepartures(data, stop, { ymd: '20261218', minutes: 510 }, 1)[0].wait, 30);
+// Just after midnight Saturday: Friday's 24:10 trip is still coming.
+assert.strictEqual(B.nextDepartures(data, stop, { ymd: '20261219', minutes: 5 }, 1)[0].wait, 5);
+// Saturday midday, no weekend service: next is Monday 8:00.
+assert.strictEqual(B.nextDepartures(data, stop, { ymd: '20261219', minutes: 720 }, 1)[0].wait, 2 * 1440 + 480 - 720);
+
+assert.strictEqual(B.advise(30, 10).state, 'relax');
+assert.strictEqual(B.advise(30, 10).leaveIn, 17);
+assert.strictEqual(B.advise(16, 10).state, 'soon');
+assert.strictEqual(B.advise(12, 10).state, 'now');
+assert.strictEqual(B.advise(8, 10).state, 'miss');
+assert.deepStrictEqual(B.dayPattern(data, stop, '20261218'), { first: 480, last: 1450, count: 4, gap: 60 });
+assert.strictEqual(B.dayPattern(data, stop, '20261219'), null);
+
+// Real data.
+const src = fs.readFileSync(path.join(__dirname, '..', 'bus-data.js'), 'utf8');
+const real = JSON.parse(src.slice(src.indexOf('const BUS_DATA = ') + 17).trim().replace(/;$/, ''));
+assert.strictEqual(B.nearby(real, { lat: 25.76, lng: -80.19 }), null, 'Miami is not covered');
+const monday = { ymd: '20261221', minutes: 600 };
+for (const [name, loc] of [['Brooksville', { lat: 28.555, lng: -82.388 }], ['New Port Richey', { lat: 28.244, lng: -82.719 }]]) {
+  const found = B.nearby(real, loc);
+  assert.ok(found && found.timed.length, name);
+  const { stop: s, miles } = found.timed[0];
+  const next = B.nextDepartures(real, s, monday, 3);
+  assert.ok(next.length, name + ' has departures');
+  console.log(name, '->', s.name, miles.toFixed(2) + 'mi', next.map(d => `${d.route.shortName || d.route.longName}+${d.wait}m`).join(' '));
+}
+assert.ok(Object.values(real.stops).some(s => !s.routes.length), 'feed has unserved stops');
+for (const s of Object.values(real.stops).filter(s => !s.routes.length)) {
+  assert.ok(B.nearby(real, { lat: s.lat, lng: s.lon }).closest.stop.routes.length, 'never offer a stop with no bus');
+}
+const two = { ...stop, routes: [stop.routes[0], { routeId: 'q', arrivals: [[0, 1, 2, 485]] }] };
+assert.strictEqual(B.dayPattern(data, two, '20261218').gap, null, 'no gap across routes');
+console.log('bus-next: all checks passed');
