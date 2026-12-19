@@ -17,7 +17,7 @@
    - Everything else (Nominatim reverse-geocode, the CareerOneStop jobs
      API) is intentionally left alone — that data is meant to be live. */
 
-const CACHE_VERSION = 'ptf-v6';
+const CACHE_VERSION = 'ptf-v8';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const CDN_CACHE = `${CACHE_VERSION}-cdn`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
@@ -30,7 +30,7 @@ const APP_SHELL = [
   './boundary.js',
   './FL_COUNTY_GEO.js',
   './bus-data.js?v=20261219b',
-  './bus-next.js?v=20261219c',
+  './bus-next.js?v=20261219e',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
@@ -51,6 +51,15 @@ self.addEventListener('activate', event => {
       .then(keys => Promise.all(keys.filter(k => k.startsWith('ptf-') && !keep.has(k)).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+// A bus buzz sent by push-server/ (arrives even with the map closed).
+self.addEventListener('push', event => {
+  let m = {};
+  try { m = event.data.json(); } catch (e) { /* show a plain notice */ }
+  event.waitUntil(self.registration.showNotification(m.title || 'Bus coming', {
+    body: m.body || '', tag: 'ptf-bus-coming', renotify: true, vibrate: [300, 150, 300], icon: 'icon-192.png'
+  }));
 });
 
 // Tapping a bus alert brings the map back to the front.

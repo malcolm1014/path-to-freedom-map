@@ -9,6 +9,7 @@
   const EST_BUFFER_MIN = 8; // earlier still when the time is our estimate
   const MAX_MILES = 10;   // farther than this = not a covered area
   const ALERT_WALK_MIN = 15; // only alert about stops this close
+  const ARRIVING_MIN = 3;    // "bus is coming" buzz this long before it
 
   function miles(a, b) {
     const R = 3958.8, toR = d => d * Math.PI / 180;
@@ -51,17 +52,40 @@
     return svc.addedDates.some(ymd => ymd >= today && days.includes(dayName(ymd)));
   }
 
+  /* A trip's arrival at its LAST stop is not a bus anyone can board. First and
+     last time of every trip, worked out once per dataset. */
+  const spans = new WeakMap();
+  function tripSpans(data) {
+    let map = spans.get(data);
+    if (map) return map;
+    spans.set(data, map = new Map());
+    for (const stop of Object.values(data.stops)) {
+      for (const route of stop.routes) {
+        for (const a of route.arrivals) {
+          const s = map.get(a[0]);
+          if (!s) map.set(a[0], [a[3], a[3]]);
+          else { s[0] = Math.min(s[0], a[3]); s[1] = Math.max(s[1], a[3]); }
+        }
+      }
+    }
+    return map;
+  }
+  function boardable(data, a) {
+    const s = tripSpans(data).get(a[0]);
+    return !s || s[0] === s[1] || a[3] < s[1];
+  }
+
   /* Every scheduled departure at a stop on one service date. */
   function departuresOn(data, stop, ymd) {
     const seen = new Set(), out = [];
     for (const route of stop.routes) {
       for (const a of route.arrivals) {
         const serviceId = data.stringPool[a[1]], headsign = data.stringPool[a[2]], minutes = Math.floor(a[3]);
-        if (!serviceRuns(data.services[serviceId], ymd)) continue;
+        if (!serviceRuns(data.services[serviceId], ymd) || !boardable(data, a)) continue;
         const key = route.routeId + '|' + minutes + '|' + headsign;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({ route, headsign, minutes, estimated: a[4] === 1 });
+        out.push({ route, headsign, minutes, estimated: a[4] === 1, tripId: data.stringPool[a[0]] });
       }
     }
     return out.sort((a, b) => a.minutes - b.minutes);
@@ -115,7 +139,7 @@
       .sort((a, b) => a.miles - b.miles);
     if (!all.length) return null;
     for (const x of all) x.walk = walkMinutes(x.miles);
-    return { closest: all[0], timed: all.filter(x => x.stop.routes.some(r => r.arrivals.length)).slice(0, n) };
+    return { closest: all[0], timed: all.filter(x => x.stop.routes.some(r => r.arrivals.some(a => boardable(data, a)))).slice(0, n) };
   }
 
   /* The one bus worth a notification right now: the soonest catchable bus at a
@@ -149,8 +173,57 @@
     return true;
   }
 
+  /* Where this bus goes after `stopId`: later stops on the same trip. */
+  function tripAhead(data, dep, stopId) {
+    const ahead = [];
+    for (const stop of Object.values(data.stops)) {
+      if (stop.id === stopId) continue;
+      for (const route of stop.routes) {
+        for (const a of route.arrivals) {
+          if (data.stringPool[a[0]] === dep.tripId && a[3] >= dep.minutes) {
+            ahead.push({ name: stop.name, minutes: Math.floor(a[3]), estimated: a[4] === 1 });
+          }
+        }
+      }
+    }
+    return ahead.sort((a, b) => a.minutes - b.minutes);
+  }
+
+  /* A few stops spread along the way, always ending with the last one. */
+  function highlights(ahead, n = 4) {
+    if (ahead.length <= n) return ahead;
+    return Array.from({ length: n }, (_, i) => ahead[Math.round((i + 1) * ahead.length / n) - 1]);
+  }
+
+  /* Buses due at the closest stop within ARRIVING_MIN minutes. */
+  function arriving(data, loc, now) {
+    const found = nearby(data, loc, 1);
+    const near = found && found.timed[0];
+    if (!near || near.walk > ALERT_WALK_MIN) return [];
+    return nextDepartures(data, near.stop, now, 10)
+      .filter(dep => dep.wait <= ARRIVING_MIN)
+      .map(dep => {
+        const total = now.minutes + dep.wait;
+        const key = ['soon', addDays(now.ymd, Math.floor(total / 1440)), dep.route.routeId, dep.headsign].join('|');
+        return { stop: near.stop, walk: near.walk, dep, key, total };
+      });
+  }
+
+  /* The next week of departures at one stop, each with its real moment in
+     epoch seconds, for the server to buzz ahead of. */
+  function upcoming(data, stop, date, limit = 120) {
+    const tz = data.agencyTimezone, now = nowInZone(date, tz);
+    const base = Math.floor(date.getTime() / 60000) * 60;
+    return nextDepartures(data, stop, now, limit).map(dep => {
+      let at = base + dep.wait * 60;
+      // Wall-clock arithmetic is an hour out across a daylight-saving change.
+      const off = (nowInZone(new Date(at * 1000), tz).minutes - (now.minutes + dep.wait) % 1440 + 2160) % 1440 - 720;
+      return { dep, at: at - off * 60 };
+    });
+  }
+
   const api = { miles, walkMinutes, nowInZone, addDays, serviceRuns, serviceOnDays,
-    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert };
+    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert, arriving, tripAhead, highlights, upcoming };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BusNext = api;
 })(this);

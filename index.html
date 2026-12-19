@@ -966,7 +966,7 @@
      stays hidden — see the BUS_DATA guard further down, same non-fatal
      pattern as the Fuse.js CDN check. -->
 <script src="bus-data.js?v=20261219b"></script>
-<script src="bus-next.js?v=20261219c"></script>
+<script src="bus-next.js?v=20261219e"></script>
 <!-- ZIP code -> county lookup for the county search box (scripts/fetch-fl-zip-counties.js,
      US Census Bureau ZCTA-county crosswalk). Optional — if this fails to load,
      the county search box just falls back to name-only matching. -->
@@ -1022,7 +1022,7 @@ const I18N = {
     'nb.outside': "No mapped bus stop within 10 miles. Bus times here cover Hernando and Pasco counties only.",
     'nb.closest': "Closest stop", 'nb.notimes': "No times are published for this stop. Buses on {routes} pass it. The stops below have set times.",
     'nb.walk': "about {min} min walk ({mi} mi)", 'nb.leave': "Leave in {min}", 'nb.soon': "Get ready. Leave in {min}",
-    'nb.now': "Leave now", 'nb.until': "No bus here until {time}", 'nb.miss': "Too far to walk in time", 'nb.bus': "{route} at {time}, in {wait}", 'nb.to': "to {place}",
+    'nb.now': "Leave now", 'nb.until': "No bus here until {time}", 'nb.miss': "Too far to walk in time", 'nb.bus': "{route} at {time}, in {wait}", 'nb.toward': "Toward {place}", 'nb.ahead': "Stops ahead: {stops}", 'nb.coming': "{route} bus in {wait}", 'nb.from': "{time} at {stop}, {min} min walk",
     'nb.toosoon': "Too soon to reach on foot: {times}", 'nb.later': "After that: {times}", 'nb.none': "No scheduled buses in the next week.",
     'nb.pattern': "Today: {count} times, {first} to {last}", 'nb.gap': "usually every {gap}", 'nb.noservice': "No service here today.",
     'nb.map': "Show this stop and live buses on the map", 'nb.call': "Check with {name}: {phone}",
@@ -1083,7 +1083,7 @@ const I18N = {
     'nb.outside': "No hay parada en el mapa a menos de 10 millas. Los horarios cubren solo los condados de Hernando y Pasco.",
     'nb.closest': "Parada más cercana", 'nb.notimes': "Esta parada no tiene horarios publicados. Pasan por ella: {routes}. Las paradas de abajo sí tienen horario.",
     'nb.walk': "unos {min} min a pie ({mi} mi)", 'nb.leave': "Sal en {min}", 'nb.soon': "Prepárate. Sal en {min}",
-    'nb.now': "Sal ahora", 'nb.until': "No hay autobús aquí hasta {time}", 'nb.miss': "No llegas a pie a tiempo", 'nb.bus': "{route} a las {time}, en {wait}", 'nb.to': "hacia {place}",
+    'nb.now': "Sal ahora", 'nb.until': "No hay autobús aquí hasta {time}", 'nb.miss': "No llegas a pie a tiempo", 'nb.bus': "{route} a las {time}, en {wait}", 'nb.toward': "Hacia {place}", 'nb.ahead': "Próximas paradas: {stops}", 'nb.coming': "Autobús {route} en {wait}", 'nb.from': "{time} en {stop}, {min} min a pie",
     'nb.toosoon': "Demasiado pronto para llegar a pie: {times}", 'nb.later': "Después: {times}", 'nb.none': "No hay autobuses programados en la próxima semana.",
     'nb.pattern': "Hoy: {count} horarios, de {first} a {last}", 'nb.gap': "normalmente cada {gap}", 'nb.noservice': "Hoy no hay servicio aquí.",
     'nb.map': "Ver esta parada y autobuses en vivo en el mapa", 'nb.call': "Confirma con {name}: {phone}",
@@ -1810,23 +1810,93 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   }
   const nbCanNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
 
-  function nbNotify(){
-    if (!nbAlerts || !nbLoc) return;
-    const now = nbNow();
-    const due = BusNext.dueAlert(BUS_DATA, nbLoc, now);
-    if (!due || !BusNext.isNewAlert(nbSent, due)) return;
-    const title = nbText(due.advice.state === 'now' ? 'nb.now' : 'nb.soon', { min:nbDuration(due.advice.leaveIn) });
-    const body = nbText('nb.bus', { route:nbRoute(due.dep.route), time:nbClock(due.dep, now), wait:nbDuration(due.dep.wait) }) + ' · ' + due.stop.name;
+  /* "Toward X. Stops ahead: A 6:14pm, B 6:20pm" for one departure. */
+  function nbRide(dep, stop){
+    const ahead = BusNext.highlights(BusNext.tripAhead(BUS_DATA, dep, stop.id));
+    const parts = [];
+    if (dep.headsign) parts.push(nbText('nb.toward', { place:dep.headsign }));
+    if (ahead.length) parts.push(nbText('nb.ahead', { stops:ahead.map(s => `${s.name} ${s.estimated ? '~' : ''}${formatMinutes(s.minutes)}`).join(', ') }));
+    return parts.join('. ');
+  }
+
+  function nbSend(title, body, tag){
     nbAlert.textContent = title + '. ' + body;
     if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
     // Android only allows notifications through the service worker.
     navigator.serviceWorker.ready
-      .then(reg => reg.showNotification(title, { body, tag:'ptf-next-bus', renotify:true, vibrate:[300,150,300], icon:'icon-192.png' }))
+      .then(reg => reg.showNotification(title, { body, tag, renotify:true, vibrate:[300,150,300], icon:'icon-192.png' }))
       .catch(() => {});
   }
 
+  /* Closed-app buzzes, via push-server/ (see its README). Both values stay
+     empty until that server is deployed; until then nothing here runs. */
+  const PUSH_SERVER = '';
+  const PUSH_KEY = '';
+  let nbPushed = null; // { stop, lang, at } last uploaded
+
+  async function nbPushSync(){
+    if (!PUSH_SERVER || !nbAlerts || !nbLoc || !('PushManager' in window)) return;
+    const near = (BusNext.nearby(BUS_DATA, nbLoc, 1) || { timed:[] }).timed[0];
+    if (!near || near.walk > 15) return; // away from stops: keep the last one
+    if (nbPushed && nbPushed.stop === near.stop.id && nbPushed.lang === currentLang && Date.now() - nbPushed.at < 6 * 3600e3) return;
+    const before = nbPushed;
+    nbPushed = { stop:near.stop.id, lang:currentLang, at:Date.now() };
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({
+        userVisibleOnly:true,
+        applicationServerKey:Uint8Array.from(atob(PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
+      });
+      const items = BusNext.upcoming(BUS_DATA, near.stop, new Date()).map(({ dep, at }) => {
+        const when = (dep.estimated ? '~' : '') + formatMinutes(dep.minutes % 1440);
+        return {
+          at:at - 180, until:at + 60,
+          title:nbText('nb.coming', { route:nbRoute(dep.route), wait:'3 min' }).slice(0, 120),
+          body:[nbText('nb.from', { time:when, stop:near.stop.name, min:near.walk }), nbRide(dep, near.stop)].filter(Boolean).join('. ').slice(0, 600)
+        };
+      });
+      const keys = sub.toJSON().keys;
+      const res = await fetch(PUSH_SERVER + '/sub', { method:'PUT', headers:{ 'Content-Type':'application/json' },
+        body:JSON.stringify({ endpoint:sub.endpoint, p256dh:keys.p256dh, auth:keys.auth, items }) });
+      if (!res.ok) nbPushed = before;
+    } catch(e){ nbPushed = before; }
+  }
+
+  async function nbPushStop(){
+    nbPushed = null;
+    if (!PUSH_SERVER || !('PushManager' in window)) return;
+    try {
+      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+      if (!sub) return;
+      await fetch(PUSH_SERVER + '/sub', { method:'DELETE', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ endpoint:sub.endpoint }) });
+      await sub.unsubscribe();
+    } catch(e){ /* the server drops dead addresses by itself */ }
+  }
+
+  /* The 3-minutes-before buzz for the closest stop. */
+  function nbNotifyArriving(now){
+    for (const x of BusNext.arriving(BUS_DATA, nbLoc, now)){
+      if (!BusNext.isNewAlert(nbSent, x)) continue;
+      const title = nbText('nb.coming', { route:nbRoute(x.dep.route), wait:nbDuration(x.dep.wait) });
+      const body = [nbText('nb.from', { time:nbClock(x.dep, now), stop:x.stop.name, min:x.walk }), nbRide(x.dep, x.stop)].filter(Boolean).join('. ');
+      nbSend(title, body, 'ptf-bus-coming');
+    }
+  }
+
+  function nbNotify(){
+    if (!nbAlerts || !nbLoc) return;
+    const now = nbNow();
+    nbPushSync();
+    if (!nbPushed) nbNotifyArriving(now); // the server sends it otherwise
+    const due = BusNext.dueAlert(BUS_DATA, nbLoc, now);
+    if (!due || !BusNext.isNewAlert(nbSent, due)) return;
+    const title = nbText(due.advice.state === 'now' ? 'nb.now' : 'nb.soon', { min:nbDuration(due.advice.leaveIn) });
+    const body = [nbText('nb.bus', { route:nbRoute(due.dep.route), time:nbClock(due.dep, now), wait:nbDuration(due.dep.wait) }) + ' · ' + due.stop.name, nbRide(due.dep, due.stop)].filter(Boolean).join('. ');
+    nbSend(title, body, 'ptf-next-bus');
+  }
+
   nbAlertBtn.addEventListener('click', async () => {
-    if (nbAlerts){ nbAlerts = false; nbRemember(false); nbAlertUi(); return; }
+    if (nbAlerts){ nbAlerts = false; nbRemember(false); nbAlertUi(); nbPushStop(); return; }
     // Permission can only be asked for from a tap.
     const ok = nbCanNotify() && (await Notification.requestPermission()) === 'granted';
     nbAlerts = ok; nbBlocked = !ok; nbRemember(ok); nbAlertUi(); nbNotify();
@@ -1876,8 +1946,9 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
       : t('nb.noservice');
     const html = `<div class="nb-card">
       <div class="nb-action">${esc(action)}</div>
-      ${best ? `<div>${esc(nbText('nb.bus', { route:nbRoute(best.route), time:nbClock(best, now), wait:nbDuration(best.wait) }))}${best.headsign ? ' ' + esc(nbText('nb.to', { place:best.headsign })) : ''}</div>` : ''}
+      ${best ? `<div>${esc(nbText('nb.bus', { route:nbRoute(best.route), time:nbClock(best, now), wait:nbDuration(best.wait) }))}</div>` : ''}
       <div><b>${esc(stop.name)}</b></div>
+      ${best ? `<div class="nb-muted">${esc(nbRide(best, stop))}</div>` : ''}
       <div class="nb-muted">${esc(nbText('nb.walk', { min:walk, mi:item.miles.toFixed(1) }))}</div>
       ${missed.length ? `<div class="nb-muted">${esc(nbText('nb.toosoon', { times:list(missed.slice(-3)) }))}</div>` : ''}
       ${best && deps.length > at + 1 ? `<div>${esc(nbText('nb.later', { times:list(deps.slice(at + 1, at + 4)) }))}</div>` : ''}
@@ -1953,7 +2024,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     try { open ? localStorage.removeItem(NB_CLOSED_KEY) : localStorage.setItem(NB_CLOSED_KEY, '1'); } catch(e){ /* private mode */ }
     nbBtn.setAttribute('aria-expanded', String(open));
     if (open){ nbStartWatch(); renderNextBus(); }
-    else { nbStopWatch(); nbLoc = nbProblem = nbState = null; nbBtn.textContent = t('nb.button'); nbAlerts = nbBlocked = false; nbRemember(false); nbAlertUi(); }
+    else { nbStopWatch(); nbLoc = nbProblem = nbState = null; nbBtn.textContent = t('nb.button'); nbAlerts = nbBlocked = false; nbRemember(false); nbAlertUi(); nbPushStop(); }
   });
   nbOut.addEventListener('click', e => {
     const btn = e.target.closest('button[data-stop]');

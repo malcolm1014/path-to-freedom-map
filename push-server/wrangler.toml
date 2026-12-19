@@ -1,0 +1,16 @@
+name = "ptf-bus-push"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+ALLOWED_ORIGIN = "https://malcolm1014.github.io"
+VAPID_PUBLIC = ""   # from: node make-keys.js
+VAPID_SUBJECT = "https://malcolm1014.github.io/path-to-freedom-map/"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ptf-bus-push"
+database_id = ""    # from: npx wrangler d1 create ptf-bus-push

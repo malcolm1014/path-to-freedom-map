@@ -85,4 +85,27 @@ const sent = new Map();
 assert.ok(B.isNewAlert(sent, due(532)));
 assert.ok(!B.isNewAlert(sent, due(538)), 'same bus stays quiet');
 assert.ok(B.isNewAlert(sent, due(592)), 'the next hour alerts again');
+// The 3-minute buzz, and where the bus goes.
+const coming = m => B.arriving(near, here, { ymd: '20261218', minutes: m });
+assert.strictEqual(coming(536).length, 0, '4 minutes out: not yet');
+assert.strictEqual(coming(537).length, 1);
+assert.strictEqual(coming(537)[0].dep.wait, 3);
+const bville = B.nearby(real, { lat: 28.555, lng: -82.388 }).timed[0].stop;
+const first = B.nextDepartures(real, bville, monday, 1)[0];
+const ahead = B.tripAhead(real, first, bville.id);
+assert.ok(ahead.length > 3 && ahead.every(s => s.minutes >= first.minutes));
+assert.strictEqual(B.highlights(ahead).length, 4);
+assert.strictEqual(B.highlights(ahead)[3], ahead[ahead.length - 1], 'ends at the last stop');
+// No departure may be a trip ending where the rider stands.
+for (const s of Object.values(real.stops)) {
+  for (const d of B.departuresOn(real, s, monday.ymd)) {
+    assert.ok(B.tripAhead(real, d, s.id).length, 'bus goes somewhere from ' + s.name);
+  }
+}
+// Real moments for the server, including across the March clock change.
+for (const start of ['2026-12-21T06:00:00-05:00', '2027-03-12T12:00:00-05:00']) {
+  const list = B.upcoming(real, bville, new Date(start));
+  assert.ok(list.length > 20 && list.length <= 120);
+  for (const { dep, at } of list) assert.strictEqual(B.nowInZone(new Date(at * 1000), real.agencyTimezone).minutes, dep.minutes % 1440);
+}
 console.log('bus-next: all checks passed');
