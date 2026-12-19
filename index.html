@@ -1794,6 +1794,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   const nbAlertBtn = document.getElementById('busAlertBtn');
   const nbAlertNote = document.getElementById('busAlertNote');
   const NB_ALERT_KEY = 'ptf_busAlerts';
+  const NB_CLOSED_KEY = 'ptf_busClosed';
   let nbAlerts = false, nbBlocked = false;
   const nbSent = new Map(); // one notification per bus
 
@@ -1949,6 +1950,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   nbBtn.addEventListener('click', () => {
     const open = nbOut.hidden;
     nbOut.hidden = !open;
+    try { open ? localStorage.removeItem(NB_CLOSED_KEY) : localStorage.setItem(NB_CLOSED_KEY, '1'); } catch(e){ /* private mode */ }
     nbBtn.setAttribute('aria-expanded', String(open));
     if (open){ nbStartWatch(); renderNextBus(); }
     else { nbStopWatch(); nbLoc = nbProblem = nbState = null; nbBtn.textContent = t('nb.button'); nbAlerts = nbBlocked = false; nbRemember(false); nbAlertUi(); }
@@ -1970,12 +1972,24 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     if (!document.hidden){ nbStartWatch(); renderNextBus(); } // recount at once on return
   });
   window.renderNextBus = renderNextBus; // setLang() re-renders in the new language
-  // Alerts switched on before: start by itself on this visit.
-  let nbSaved = null;
-  try { nbSaved = localStorage.getItem(NB_ALERT_KEY); } catch(e){ /* private mode */ }
-  if (nbSaved && nbCanNotify() && Notification.permission === 'granted'){
-    setTimeout(() => { nbAlerts = true; nbBtn.click(); }, 0);
+  /* Show the next bus on open, with nothing to tap, when a stop is nearby.
+     Stays quiet elsewhere in the state, after "Not now" on the location
+     banner, and after the rider closes the panel. The browser still asks
+     for location the first time. */
+  function nbAutoShow(){
+    let closed = null, alerts = null;
+    try { closed = localStorage.getItem(NB_CLOSED_KEY); alerts = localStorage.getItem(NB_ALERT_KEY); } catch(e){ /* private mode */ }
+    if (closed || getLocChoice() === 'no' || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(pos => {
+      if (!nbOut.hidden || !BusNext.nearby(BUS_DATA, { lat:pos.coords.latitude, lng:pos.coords.longitude })) return;
+      nbAlerts = !!alerts && nbCanNotify() && Notification.permission === 'granted';
+      nbBtn.click();
+      hideLocBanner();
+      if (isMobile()) setMobileView('list');
+      nbBtn.scrollIntoView({ block:'start' });
+    }, () => {}, { timeout:15000, maximumAge:60000 });
   }
+  setTimeout(nbAutoShow, 0); // after the rest of this script has run
 } else {
   window.refreshBusLayer = () => {}; // no-op when bus-data.js didn't load
 }
