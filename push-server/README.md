@@ -17,6 +17,6 @@ Test: `node test.js`
 - At most 20 messages a minute in total; extras go late, and are dropped once
   their bus has gone. Enough for a small pilot, not a county.
 - Delivery is best effort: phones and push services can delay or drop messages.
-- A phone's list covers 2 hours and refreshes while the map is open.
+- A phone's list covers 12 hours and refreshes while the map is open.
 - Stored per rider: push address and keys, and upcoming message text (which
   names the stop). No name, account or location coordinates.

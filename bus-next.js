@@ -42,9 +42,38 @@
     return d.toISOString().slice(0, 10).replace(/-/g, '');
   }
 
+  /* Holidays the agencies announce on their websites but leave out of their
+     GTFS feeds. UPDATE EVERY DECEMBER from:
+       hernandocounty.us/living-here/thebus/holiday-schedule/
+       pascocountyfl.gov/services/gopasco/about/bus_schedules_and_maps.php
+     Checked 2026-12-24. The 2027 dates were not posted yet: they follow each
+     agency's standing list of no-service holidays. */
+  const HOLIDAYS = {
+    hernando: { closed: ['20261224', '20261225', '20270101', '20270118'], saturday: [] },
+    pasco: { closed: ['20261225', '20270101'], saturday: ['20261224', '20261231'] },
+  };
+
+  /* Marks those dates on the services. Call once, right after loading. */
+  function applyHolidays(data, holidays = HOLIDAYS) {
+    for (const [agency, h] of Object.entries(holidays)) {
+      const mine = Object.entries(data.services).filter(([id]) => id.startsWith(agency + ':')).map(([, svc]) => svc);
+      const swaps = h.saturday.map(ymd => {
+        const saturday = addDays(ymd, 6 - toUTC(ymd).getUTCDay());
+        return [ymd, new Set(mine.filter(svc => serviceRuns(svc, saturday)))];
+      });
+      for (const svc of mine) {
+        svc.removedDates.push(...h.closed);
+        svc.extraDates = [];
+        for (const [ymd, runs] of swaps) (runs.has(svc) ? svc.extraDates : svc.removedDates).push(ymd);
+      }
+    }
+  }
+
   function serviceRuns(svc, ymd) {
     if (!svc) return false;
     if (svc.removedDates.includes(ymd)) return false;
+    // Kept apart from addedDates, which serviceOnDays reads as a weekly pattern.
+    if (svc.extraDates && svc.extraDates.includes(ymd)) return true;
     if (svc.addedDates.includes(ymd)) return true;
     if (svc.startDate && ymd < svc.startDate) return false;
     if (svc.endDate && ymd > svc.endDate) return false;
@@ -289,7 +318,7 @@
   }
 
   const api = { miles, walkMinutes, nowInZone, addDays, serviceRuns, serviceOnDays,
-    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert, arriving, tripAhead, highlights, upcoming, liveNear, leadMinutes };
+    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert, arriving, tripAhead, highlights, upcoming, liveNear, leadMinutes, applyHolidays };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BusNext = api;
 })(this);

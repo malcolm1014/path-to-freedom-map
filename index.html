@@ -966,7 +966,7 @@
      stays hidden — see the BUS_DATA guard further down, same non-fatal
      pattern as the Fuse.js CDN check. -->
 <script src="bus-data.js?v=20261219b"></script>
-<script src="bus-next.js?v=20261224b"></script>
+<script src="bus-next.js?v=20261224c"></script>
 <!-- ZIP code -> county lookup for the county search box (scripts/fetch-fl-zip-counties.js,
      US Census Bureau ZCTA-county crosswalk). Optional — if this fails to load,
      the county search box just falls back to name-only matching. -->
@@ -1028,7 +1028,7 @@ const I18N = {
     'nb.map': "Show this stop and live buses on the map", 'nb.call': "Check with {name}: {phone}",
     'nb.est': "~ means an estimated time, worked out from the timed stops before and after. Be there early.",
     'nb.alertOn': "🔔 Alert me when to leave and when a bus is close", 'nb.alertOff': "🔕 Turn alerts off",
-    'nb.alertNote': "Works with the map closed too, for 2 hours after you last had it open. Closed alerts use scheduled times, not live buses. Open the map again for more. To do this, your nearby stop's name and bus times are kept on this map's alert server until they are sent. Your location is not. Alerts can be late or missed, so don't rely on them as your only reminder.",
+    'nb.alertNote': "Works with the map closed too, for 12 hours after you last had it open. Closed alerts use scheduled times, not live buses. Open the map again for more. To do this, your nearby stop's name and bus times are kept on this map's alert server until they are sent. Your location is not. Alerts can be late or missed, so don't rely on them as your only reminder.",
     'nb.alertBlocked': "Notifications are blocked or not supported here. Allow them for this site. On iPhone, first add this map to your Home Screen.",
     'nb.liveTitle': "Live buses near you", 'nb.liveBus': "{route}: {mi} mi away", 'nb.liveEta': "roughly {min} min",
     'nb.closer': "getting closer", 'nb.away': "moving away", 'nb.still': "stopped",
@@ -1094,7 +1094,7 @@ const I18N = {
     'nb.map': "Ver esta parada y autobuses en vivo en el mapa", 'nb.call': "Confirma con {name}: {phone}",
     'nb.est': "~ indica una hora estimada a partir de las paradas con horario antes y después. Llega temprano.",
     'nb.alertOn': "🔔 Avísame cuándo salir y cuando un autobús esté cerca", 'nb.alertOff': "🔕 Desactivar avisos",
-    'nb.alertNote': "También funciona con el mapa cerrado, durante 2 horas desde la última vez que lo tuviste abierto. Con el mapa cerrado se usan horarios programados, no autobuses en vivo. Vuelve a abrirlo para recibir más. Para esto, el nombre de tu parada cercana y sus horarios se guardan en el servidor de avisos de este mapa hasta que se envían. Tu ubicación no. Los avisos pueden retrasarse o perderse: no dependas solo de ellos.",
+    'nb.alertNote': "También funciona con el mapa cerrado, durante 12 horas desde la última vez que lo tuviste abierto. Con el mapa cerrado se usan horarios programados, no autobuses en vivo. Vuelve a abrirlo para recibir más. Para esto, el nombre de tu parada cercana y sus horarios se guardan en el servidor de avisos de este mapa hasta que se envían. Tu ubicación no. Los avisos pueden retrasarse o perderse: no dependas solo de ellos.",
     'nb.alertBlocked': "Las notificaciones están bloqueadas o no se admiten aquí. Permítelas para este sitio. En iPhone, primero añade el mapa a la pantalla de inicio.",
     'nb.liveTitle': "Autobuses en vivo cerca de ti", 'nb.liveBus': "{route}: a {mi} mi", 'nb.liveEta': "unos {min} min",
     'nb.closer': "acercándose", 'nb.away': "alejándose", 'nb.still': "detenido",
@@ -1389,6 +1389,7 @@ const busToggleEl = document.getElementById('busToggle');
 const busNoteEl = document.getElementById('busNote');
 
 if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && typeof BusNext !== 'undefined'){
+  BusNext.applyHolidays(BUS_DATA); // closures missing from the agencies' feeds
   busSectionEl.hidden = false;
 
   /* Reverses scripts/fetch-bus-data.js's compactForWire() string-pool
@@ -1852,10 +1853,10 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   }
 
   /* Closed-app buzzes, via push-server/ (see its README). Uploads the
-     next 2 hours of buzzes for the nearest stop, renewed while the map is open. */
+     next 12 hours of buzzes for the nearest stop, renewed while the map is open. */
   const PUSH_SERVER = 'https://ptf-bus-push.path-to-freedom.workers.dev';
   const PUSH_KEY = 'BLtk4jFJe37Q7-B3NLIY8xFPHuB_a7ROjYQDmJtpb7syqTps6LvkUxUZ1IJTNUvsYa7V8IvBTSmNHITENJjDao4';
-  const PUSH_WINDOW_MS = 2 * 3600e3; // no buzzing about a stop left hours ago
+  const PUSH_WINDOW_MS = 12 * 3600e3; // about a day out, not a week of buzzing
   let nbPushed = null; // { stop, lang, at } last uploaded
   let nbPushTried = 0;
 
@@ -1886,7 +1887,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
       }).filter(m => m.at * 1000 > Date.now() && m.at * 1000 < Date.now() + PUSH_WINDOW_MS);
       if (!nbAlerts){ nbPushed = null; return; } // turned off meanwhile
       const keys = sub.toJSON().keys;
-      // No bus in the next 2 hours: drop whatever an earlier stop left there.
+      // No bus in the next 12 hours: drop whatever an earlier stop left there.
       const res = await fetch(PUSH_SERVER + '/sub', { method:items.length ? 'PUT' : 'DELETE', headers:{ 'Content-Type':'application/json' },
         body:JSON.stringify(items.length ? { endpoint:sub.endpoint, p256dh:keys.p256dh, auth:keys.auth, items } : { endpoint:sub.endpoint }) });
       if (!res.ok) nbPushed = before;

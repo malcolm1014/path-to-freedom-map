@@ -136,4 +136,19 @@ assert.deepStrictEqual([B.leadMinutes(0), B.leadMinutes(10), B.leadMinutes(10, t
   assert.deepStrictEqual(B.liveNear(live, { lat: 28.6, lng: -82.4 }, [{ agencyId: 'x', busId: '1', lat: 28.6, lon: -82.4 }],
     () => ({ id: 'r' }), new Map(), 0), [], 'no stop within a walk');
 }
+// Holidays missing from the feeds (runs last: it changes `real`).
+{
+  const running = (agency, ymd) => Object.entries(real.services).filter(([id, s]) => id.startsWith(agency) && B.serviceRuns(s, ymd)).map(([id]) => id).join();
+  const normal = { thu: running('pasco', '20270107'), sat: running('pasco', '20270109'), hernando: running('hernando', '20261231') };
+  const weekday = () => Object.values(real.services).map(s => B.serviceOnDays(s, ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], '20261224')).join();
+  const before = weekday();
+  B.applyHolidays(real);
+  for (const ymd of ['20261224', '20261225', '20270101']) assert.strictEqual(running('hernando', ymd), '', 'TheBus closed ' + ymd);
+  for (const ymd of ['20261225', '20270101']) assert.strictEqual(running('pasco', ymd), '', 'GoPasco closed ' + ymd);
+  assert.notStrictEqual(normal.thu, normal.sat);
+  for (const ymd of ['20261224', '20261231']) assert.strictEqual(running('pasco', ymd), normal.sat, 'Saturday schedule ' + ymd);
+  assert.strictEqual(running('pasco', '20270107'), normal.thu);
+  assert.strictEqual(running('hernando', '20261231'), normal.hernando);
+  assert.strictEqual(weekday(), before, 'weekday timetables unchanged');
+}
 console.log('bus-next: all checks passed');

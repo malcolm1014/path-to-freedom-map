@@ -17,7 +17,7 @@
    - Everything else (Nominatim reverse-geocode, the CareerOneStop jobs
      API) is intentionally left alone — that data is meant to be live. */
 
-const CACHE_VERSION = 'ptf-v10';
+const CACHE_VERSION = 'ptf-v11';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const CDN_CACHE = `${CACHE_VERSION}-cdn`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
@@ -30,7 +30,7 @@ const APP_SHELL = [
   './boundary.js',
   './FL_COUNTY_GEO.js',
   './bus-data.js?v=20261219b',
-  './bus-next.js?v=20261224b',
+  './bus-next.js?v=20261224c',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
