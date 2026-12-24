@@ -108,4 +108,31 @@ for (const start of ['2026-12-21T06:00:00-05:00', '2027-03-12T12:00:00-05:00']) 
   assert.ok(list.length > 20 && list.length <= 120);
   for (const { dep, at } of list) assert.strictEqual(B.nowInZone(new Date(at * 1000), real.agencyTimezone).minutes, dep.minutes % 1440);
 }
+// Live buses: distance, direction, one buzz per line crossed per visit.
+{
+  const live = { ...near, stops: { s: { ...stop, routes: [{ ...stop.routes[0] }] } } };
+  const track = new Map();
+  let ms = 0;
+  // mi miles north of the rider; one call is one 20-second poll
+  const poll = (mi, id = 'r') => B.liveNear(live, here, [{ agencyId: 'x', busId: '1', lat: 28.5 + mi / 69.1, lon: -82.4 }],
+    () => (id ? { id } : null), track, ms += 20000)[0];
+  assert.strictEqual(poll(0.9).buzz, null, 'first sight: direction unknown, quiet');
+  assert.strictEqual(poll(2).trend, 'away');
+  let x = poll(1.2);
+  assert.strictEqual(x.trend, 'closer'); assert.strictEqual(x.buzz, null);
+  assert.ok(Math.abs(x.miles - 1.2) < 0.01); assert.strictEqual(x.eta, 5);
+  assert.strictEqual(poll(0.95).buzz, 'area');
+  assert.strictEqual(poll(0.6).buzz, null, 'once per line');
+  assert.strictEqual(poll(0.2).buzz, 'here');
+  assert.strictEqual(poll(0.1).buzz, null);
+  x = poll(0.6); assert.strictEqual(x.trend, 'away'); assert.strictEqual(x.eta, null); assert.strictEqual(x.buzz, null);
+  assert.strictEqual(poll(0.2).buzz, null, 'circling nearby stays quiet');
+  poll(1.6); assert.strictEqual(poll(0.9).buzz, 'area', 'next visit buzzes again');
+  for (let i = 0; i < 10; i++) x = poll(0.9);
+  assert.strictEqual(x.trend, 'still', 'parked bus');
+  assert.strictEqual(poll(0.5, 'other'), undefined, 'route that does not stop nearby');
+  assert.strictEqual(poll(0.5, null), undefined, 'unmatched bus');
+  assert.deepStrictEqual(B.liveNear(live, { lat: 28.6, lng: -82.4 }, [{ agencyId: 'x', busId: '1', lat: 28.6, lon: -82.4 }],
+    () => ({ id: 'r' }), new Map(), 0), [], 'no stop within a walk');
+}
 console.log('bus-next: all checks passed');

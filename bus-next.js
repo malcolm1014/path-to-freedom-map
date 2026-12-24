@@ -1,6 +1,7 @@
 /* "Next bus near me" logic — pure functions over BUS_DATA (bus-data.js), no
    DOM, so scripts/test-bus-next.js can run it under Node. All times are
-   SCHEDULED times from the agencies' GTFS feeds, not live predictions. */
+   SCHEDULED times from the agencies' GTFS feeds, not live predictions, except
+   liveNear(), which measures distance to buses reporting their position. */
 (function (root) {
   const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const DETOUR = 1.3;     // street distance vs straight line
@@ -10,6 +11,12 @@
   const MAX_MILES = 10;   // farther than this = not a covered area
   const ALERT_WALK_MIN = 15; // only alert about stops this close
   const ARRIVING_MIN = 3;    // "bus is coming" buzz this long before it
+  const AREA_MILES = 1;      // live bus is "in your area"
+  const HERE_MILES = 0.25;   // live bus is "almost here"
+  const RESET_MILES = 1.5;   // gone this far, its next visit buzzes again
+  const MOVED_MILES = 0.03;  // smaller moves are GPS noise
+  const PARKED_MS = 180000;  // no movement this long = stopped
+  const LIVE_MPH = 20;       // on the fast side, so the guess errs early
 
   function miles(a, b) {
     const R = 3958.8, toR = d => d * Math.PI / 180;
@@ -173,20 +180,32 @@
     return true;
   }
 
-  /* Where this bus goes after `stopId`: later stops on the same trip. */
-  function tripAhead(data, dep, stopId) {
-    const ahead = [];
-    for (const stop of Object.values(data.stops)) {
-      if (stop.id === stopId) continue;
-      for (const route of stop.routes) {
-        for (const a of route.arrivals) {
-          if (data.stringPool[a[0]] === dep.tripId && a[3] >= dep.minutes) {
-            ahead.push({ name: stop.name, minutes: Math.floor(a[3]), estimated: a[4] === 1 });
+  /* Every stop of every trip, worked out once per dataset: the panel asks
+     for several trips every few seconds. */
+  const tripIndex = new WeakMap();
+  function tripStops(data, tripId) {
+    let map = tripIndex.get(data);
+    if (!map) {
+      tripIndex.set(data, map = new Map());
+      for (const stop of Object.values(data.stops)) {
+        for (const route of stop.routes) {
+          for (const a of route.arrivals) {
+            const id = data.stringPool[a[0]];
+            if (!map.has(id)) map.set(id, []);
+            map.get(id).push([stop, a]);
           }
         }
       }
     }
-    return ahead.sort((a, b) => a.minutes - b.minutes);
+    return map.get(tripId) || [];
+  }
+
+  /* Where this bus goes after `stopId`: later stops on the same trip. */
+  function tripAhead(data, dep, stopId) {
+    return tripStops(data, dep.tripId)
+      .filter(([stop, a]) => stop.id !== stopId && a[3] >= dep.minutes)
+      .map(([stop, a]) => ({ name: stop.name, minutes: Math.floor(a[3]), estimated: a[4] === 1 }))
+      .sort((a, b) => a.minutes - b.minutes);
   }
 
   /* A few stops spread along the way, always ending with the last one. */
@@ -222,8 +241,51 @@
     });
   }
 
+  /* Live buses on routes that serve a stop within walking distance, nearest
+     first. `track` (a Map the caller keeps) remembers each bus between calls,
+     to tell closer from away and to buzz once per visit. `buzz` is 'area' or
+     'here' only on the call where a bus getting closer first crosses that
+     line. The feed has no trip or direction, so a bus may be going the other
+     way; `eta` is a rough guess and only set while it gets closer. */
+  function liveNear(data, loc, buses, routeOf, track, nowMs) {
+    const found = nearby(data, loc, Infinity);
+    const stopFor = new Map(); // routeId -> nearest walkable stop
+    for (const x of found ? found.timed : []) {
+      if (x.walk > ALERT_WALK_MIN) break;
+      for (const r of x.stop.routes) {
+        if (!stopFor.has(r.routeId) && r.arrivals.some(a => boardable(data, a))) stopFor.set(r.routeId, x);
+      }
+    }
+    const out = [];
+    for (const bus of buses) {
+      const route = routeOf(bus);
+      const near = route && stopFor.get(route.id);
+      if (!near || !Number.isFinite(bus.lat) || !Number.isFinite(bus.lon)) continue;
+      const at = { lat: bus.lat, lng: bus.lon }, mi = miles(loc, at);
+      if (mi > MAX_MILES) continue;
+      // The route is part of the key: a bus that changes route starts over.
+      const key = [bus.agencyId, bus.busId, route.id].join('|');
+      let t = track.get(key);
+      if (!t) track.set(key, t = { at, movedAt: nowMs, trend: 'new', stage: 0 });
+      else if (miles(t.at, at) > MOVED_MILES) {
+        t.trend = mi < miles(loc, t.at) ? 'closer' : 'away';
+        t.at = at;
+        t.movedAt = nowMs;
+      } else if (nowMs - t.movedAt > PARKED_MS) t.trend = 'still';
+      t.seen = nowMs;
+      if (mi > RESET_MILES) t.stage = 0;
+      const stage = mi <= HERE_MILES ? 2 : mi <= AREA_MILES ? 1 : 0;
+      let buzz = null;
+      if (t.trend === 'closer' && stage > t.stage) { t.stage = stage; buzz = stage === 2 ? 'here' : 'area'; }
+      out.push({ key, route, stop: near.stop, walk: near.walk, miles: mi, trend: t.trend, buzz,
+        eta: t.trend === 'closer' ? Math.max(1, Math.round(mi * DETOUR / LIVE_MPH * 60)) : null });
+    }
+    for (const [key, t] of track) if (nowMs - t.seen > 600000) track.delete(key);
+    return out.sort((a, b) => a.miles - b.miles);
+  }
+
   const api = { miles, walkMinutes, nowInZone, addDays, serviceRuns, serviceOnDays,
-    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert, arriving, tripAhead, highlights, upcoming };
+    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert, arriving, tripAhead, highlights, upcoming, liveNear };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BusNext = api;
 })(this);

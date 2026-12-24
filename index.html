@@ -966,7 +966,7 @@
      stays hidden — see the BUS_DATA guard further down, same non-fatal
      pattern as the Fuse.js CDN check. -->
 <script src="bus-data.js?v=20261219b"></script>
-<script src="bus-next.js?v=20261219e"></script>
+<script src="bus-next.js?v=20261224a"></script>
 <!-- ZIP code -> county lookup for the county search box (scripts/fetch-fl-zip-counties.js,
      US Census Bureau ZCTA-county crosswalk). Optional — if this fails to load,
      the county search box just falls back to name-only matching. -->
@@ -1027,9 +1027,14 @@ const I18N = {
     'nb.pattern': "Today: {count} times, {first} to {last}", 'nb.gap': "usually every {gap}", 'nb.noservice': "No service here today.",
     'nb.map': "Show this stop and live buses on the map", 'nb.call': "Check with {name}: {phone}",
     'nb.est': "~ means an estimated time, worked out from the timed stops before and after. Be there early.",
-    'nb.alertOn': "🔔 Alert me when to leave", 'nb.alertOff': "🔕 Turn alerts off",
+    'nb.alertOn': "🔔 Alert me when to leave and when a bus is close", 'nb.alertOff': "🔕 Turn alerts off",
     'nb.alertNote': "Alerts work while this map is open or recently in the background. Your phone may pause it, and nothing can arrive once it is closed. Don't rely on this as your only reminder.",
     'nb.alertBlocked': "Notifications are blocked or not supported here. Allow them for this site. On iPhone, first add this map to your Home Screen.",
+    'nb.liveTitle': "Live buses near you", 'nb.liveBus': "{route}: {mi} mi away", 'nb.liveEta': "roughly {min} min",
+    'nb.closer': "getting closer", 'nb.away': "moving away", 'nb.still': "stopped",
+    'nb.liveArea': "{route} bus is in your area", 'nb.liveHere': "{route} bus is almost here", 'nb.liveStop': "{mi} mi away. Stop: {stop}, {min} min walk",
+    'nb.liveNone': "No live bus is reporting on your nearby routes right now. Use the times below.", 'nb.liveOff': "Live bus positions are not available right now. Use the times below.",
+    'nb.liveNote': "Distance is a straight line from you, updated about every 20 seconds. A bus getting closer may be going the other way. Check its sign. Your phone buzzes at 1 mile and again at 1/4 mile. iPhones can't buzz from a web page.",
     'nb.caveat': "Scheduled times, not live arrival predictions. Holidays and delays happen: get there early. Walk time is an estimate.",
     'label.busRoutes': "Bus routes", 'bus.show': "🚌 Show bus routes",
     'bus.title': "Show bus routes and stops for counties this map covers transit for",
@@ -1088,9 +1093,14 @@ const I18N = {
     'nb.pattern': "Hoy: {count} horarios, de {first} a {last}", 'nb.gap': "normalmente cada {gap}", 'nb.noservice': "Hoy no hay servicio aquí.",
     'nb.map': "Ver esta parada y autobuses en vivo en el mapa", 'nb.call': "Confirma con {name}: {phone}",
     'nb.est': "~ indica una hora estimada a partir de las paradas con horario antes y después. Llega temprano.",
-    'nb.alertOn': "🔔 Avísame cuándo salir", 'nb.alertOff': "🔕 Desactivar avisos",
+    'nb.alertOn': "🔔 Avísame cuándo salir y cuando un autobús esté cerca", 'nb.alertOff': "🔕 Desactivar avisos",
     'nb.alertNote': "Los avisos funcionan mientras el mapa está abierto o hace poco en segundo plano. El teléfono puede pausarlo, y no llega nada si está cerrado. No dependas solo de este aviso.",
     'nb.alertBlocked': "Las notificaciones están bloqueadas o no se admiten aquí. Permítelas para este sitio. En iPhone, primero añade el mapa a la pantalla de inicio.",
+    'nb.liveTitle': "Autobuses en vivo cerca de ti", 'nb.liveBus': "{route}: a {mi} mi", 'nb.liveEta': "unos {min} min",
+    'nb.closer': "acercándose", 'nb.away': "alejándose", 'nb.still': "detenido",
+    'nb.liveArea': "El autobús {route} está en tu zona", 'nb.liveHere': "El autobús {route} está por llegar", 'nb.liveStop': "A {mi} mi. Parada: {stop}, {min} min a pie",
+    'nb.liveNone': "Ningún autobús informa su posición en tus rutas cercanas ahora. Usa los horarios de abajo.", 'nb.liveOff': "Las posiciones en vivo no están disponibles ahora. Usa los horarios de abajo.",
+    'nb.liveNote': "La distancia es en línea recta desde ti y se actualiza cada 20 segundos aproximadamente. Un autobús que se acerca puede ir en sentido contrario. Mira su letrero. El teléfono vibra a 1 milla y otra vez a 1/4 de milla. Los iPhone no pueden vibrar desde una página web.",
     'nb.caveat': "Horarios programados, no predicciones en vivo. Hay feriados y retrasos: llega temprano. El tiempo a pie es aproximado.",
     'label.busRoutes': "Rutas de autobús", 'bus.show': "🚌 Mostrar rutas de autobús",
     'bus.title': "Mostrar rutas y paradas de autobús para los condados que este mapa cubre",
@@ -1631,12 +1641,23 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     if (liveAnimFrameId == null && liveBusMarkers.size) liveAnimFrameId = requestAnimationFrame(animateLiveBuses);
   }
 
-  async function fetchLiveBuses(activeAgencyIds){
-    if (liveFetchInFlight) return; // don't stack overlapping polls if one's still in flight (e.g. a slow cold start)
+  /* One download shared by the map layer and the next-bus panel. */
+  let liveShared = null; // { at, promise }
+  function getLiveBuses(){
+    if (liveShared && Date.now() - liveShared.at < 10000) return liveShared.promise;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 45000); // generous — Render free tier can take a while to wake from idle
-    liveFetchInFlight = fetch(LIVE_BUSES_URL, { signal:controller.signal, cache:'no-store' })
+    const mine = liveShared = { at:Infinity }; // Infinity: still in flight, always shared
+    mine.promise = fetch(LIVE_BUSES_URL, { signal:controller.signal, cache:'no-store' })
       .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      .then(data => { mine.at = Date.now(); return data; }, err => { if (liveShared === mine) liveShared = null; throw err; })
+      .finally(() => clearTimeout(timeout));
+    return mine.promise;
+  }
+
+  async function fetchLiveBuses(activeAgencyIds){
+    if (liveFetchInFlight) return; // don't stack overlapping polls if one's still in flight (e.g. a slow cold start)
+    liveFetchInFlight = getLiveBuses()
       .then(({ buses, fetchedAt }) => {
         consecutiveLiveFailures = 0;
         const seenKeys = new Set();
@@ -1704,7 +1725,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
           statusEl.className = 'live-status off';
         }
       })
-      .finally(() => { clearTimeout(timeout); liveFetchInFlight = null; });
+      .finally(() => { liveFetchInFlight = null; });
     return liveFetchInFlight;
   }
 
@@ -1819,12 +1840,13 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     return parts.join('. ');
   }
 
-  function nbSend(title, body, tag){
+  function nbSend(title, body, tag, pattern = [300, 150, 300]){
     nbAlert.textContent = title + '. ' + body;
-    if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+    if (navigator.vibrate) navigator.vibrate(pattern);
+    if (!nbAlerts) return; // buzz on screen only; notifications are opt-in
     // Android only allows notifications through the service worker.
     navigator.serviceWorker.ready
-      .then(reg => reg.showNotification(title, { body, tag, renotify:true, vibrate:[300,150,300], icon:'icon-192.png' }))
+      .then(reg => reg.showNotification(title, { body, tag, renotify:true, vibrate:pattern, icon:'icon-192.png' }))
       .catch(() => {});
   }
 
@@ -1871,6 +1893,44 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
       await fetch(PUSH_SERVER + '/sub', { method:'DELETE', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ endpoint:sub.endpoint }) });
       await sub.unsubscribe();
     } catch(e){ /* the server drops dead addresses by itself */ }
+  }
+
+  /* Live buses: how far away, and a buzz as one gets close. Only the bus
+     positions are downloaded; the distance is worked out on this phone. */
+  const nbTrack = new Map();
+  let nbLive = null, nbLiveTried = 0, nbLiveFailed = false; // nbLive: { buses, at }
+  function nbLiveSync(){
+    if (Date.now() - nbLiveTried < LIVE_POLL_MS - 6000) return; // the 15s timer drives this
+    nbLiveTried = Date.now();
+    getLiveBuses()
+      .then(({ buses }) => { nbLive = { buses, at:Date.now() }; nbLiveFailed = false; })
+      .catch(() => { nbLiveFailed = true; })
+      .then(() => renderNextBus());
+  }
+  const nbMiles = mi => mi < 0.1 ? '<0.1' : mi.toFixed(1);
+
+  function nbLiveCard(){
+    const wrap = inner => `<div class="nb-card"><div class="nb-muted">${esc(t('nb.liveTitle'))}</div>${inner}</div>`;
+    // Old positions would give a wrong distance, so say nothing about them.
+    if (!nbLive || Date.now() - nbLive.at > 75000) return nbLiveFailed ? wrap(`<div>${esc(t('nb.liveOff'))}</div>`) : '';
+    const list = BusNext.liveNear(BUS_DATA, nbLoc, nbLive.buses, matchLiveBusRoute, nbTrack, Date.now());
+    nbLiveBuzz(list.filter(x => x.buzz));
+    if (!list.length) return wrap(`<div>${esc(t('nb.liveNone'))}</div>`);
+    return wrap(list.slice(0, 3).map(x => {
+      const parts = [nbText('nb.liveBus', { route:nbRoute(x.route), mi:nbMiles(x.miles) })];
+      if (x.trend !== 'new') parts.push(t('nb.' + x.trend));
+      if (x.eta) parts.push(nbText('nb.liveEta', { min:x.eta }));
+      return `<div${x.trend === 'closer' ? ' class="nb-action"' : ''}>${esc(parts.join(', '))}</div>`;
+    }).join('') + `<div class="nb-muted">${esc(t('nb.liveNote'))}</div>`);
+  }
+
+  /* One buzz even if several buses cross a line together. */
+  function nbLiveBuzz(due){
+    if (!due.length) return;
+    const line = x => nbText(x.buzz === 'here' ? 'nb.liveHere' : 'nb.liveArea', { route:nbRoute(x.route) });
+    const where = x => nbText('nb.liveStop', { mi:nbMiles(x.miles), stop:x.stop.name, min:x.walk });
+    const body = [where(due[0]), ...due.slice(1).map(x => line(x) + '. ' + where(x))].join('. ');
+    nbSend(line(due[0]), body, 'ptf-live-bus', due.some(x => x.buzz === 'here') ? [500, 150, 500, 150, 500] : [250]);
   }
 
   /* The 3-minutes-before buzz for the closest stop. */
@@ -1971,9 +2031,10 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     nbBtn.textContent = t('nb.close');
     if (!nbLoc){ nbOut.innerHTML = `<div class="nb-card">${esc(t(nbProblem || 'nb.locating'))}</div>`; return; }
     const found = BusNext.nearby(BUS_DATA, nbLoc);
+    if (found) nbLiveSync();
     if (!found){ nbOut.innerHTML = `<div class="nb-card">${esc(t('nb.outside'))}</div>`; return; }
     const now = nbNow();
-    let html = '';
+    let html = nbLiveCard();
     const c = found.closest;
     if (!c.stop.routes.some(r => r.arrivals.length)){
       html += `<div class="nb-card"><div class="nb-muted">${esc(t('nb.closest'))}</div><div><b>${esc(c.stop.name)}</b></div>
@@ -2024,7 +2085,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     try { open ? localStorage.removeItem(NB_CLOSED_KEY) : localStorage.setItem(NB_CLOSED_KEY, '1'); } catch(e){ /* private mode */ }
     nbBtn.setAttribute('aria-expanded', String(open));
     if (open){ nbStartWatch(); renderNextBus(); }
-    else { nbStopWatch(); nbLoc = nbProblem = nbState = null; nbBtn.textContent = t('nb.button'); nbAlerts = nbBlocked = false; nbRemember(false); nbAlertUi(); nbPushStop(); }
+    else { nbStopWatch(); nbTrack.clear(); nbLoc = nbProblem = nbState = null; nbBtn.textContent = t('nb.button'); nbAlerts = nbBlocked = false; nbRemember(false); nbAlertUi(); nbPushStop(); }
   });
   nbOut.addEventListener('click', e => {
     const btn = e.target.closest('button[data-stop]');
