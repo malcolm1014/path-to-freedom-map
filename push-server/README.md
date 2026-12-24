@@ -1,6 +1,7 @@
 # Bus buzz server (closed-app alerts)
 
-Free Cloudflare Worker + D1. Run these yourself; the account is yours.
+Live at https://ptf-bus-push.path-to-freedom.workers.dev (free Cloudflare
+Worker + D1). To set it up again from scratch:
 
 1. Create a free Cloudflare account, then in this folder: `npx wrangler login`
 2. `npx wrangler d1 create ptf-bus-push` and paste the id into `wrangler.toml`
@@ -16,6 +17,6 @@ Test: `node test.js`
 - At most 20 messages a minute in total; extras go late, and are dropped once
   their bus has gone. Enough for a small pilot, not a county.
 - Delivery is best effort: phones and push services can delay or drop messages.
-- A phone's list covers 7 days and refreshes when the map is opened.
+- A phone's list covers 2 hours and refreshes while the map is open.
 - Stored per rider: push address and keys, and upcoming message text (which
   names the stop). No name, account or location coordinates.

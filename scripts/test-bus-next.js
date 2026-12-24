@@ -108,6 +108,7 @@ for (const start of ['2026-12-21T06:00:00-05:00', '2027-03-12T12:00:00-05:00']) 
   assert.ok(list.length > 20 && list.length <= 120);
   for (const { dep, at } of list) assert.strictEqual(B.nowInZone(new Date(at * 1000), real.agencyTimezone).minutes, dep.minutes % 1440);
 }
+assert.deepStrictEqual([B.leadMinutes(0), B.leadMinutes(10), B.leadMinutes(10, true)], [3, 13, 18], 'closed-app buzz leaves time to walk');
 // Live buses: distance, direction, one buzz per line crossed per visit.
 {
   const live = { ...near, stops: { s: { ...stop, routes: [{ ...stop.routes[0] }] } } };

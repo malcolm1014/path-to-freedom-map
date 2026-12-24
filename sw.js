@@ -17,7 +17,7 @@
    - Everything else (Nominatim reverse-geocode, the CareerOneStop jobs
      API) is intentionally left alone — that data is meant to be live. */
 
-const CACHE_VERSION = 'ptf-v9';
+const CACHE_VERSION = 'ptf-v10';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const CDN_CACHE = `${CACHE_VERSION}-cdn`;
 const TILE_CACHE = `${CACHE_VERSION}-tiles`;
@@ -30,7 +30,7 @@ const APP_SHELL = [
   './boundary.js',
   './FL_COUNTY_GEO.js',
   './bus-data.js?v=20261219b',
-  './bus-next.js?v=20261224a',
+  './bus-next.js?v=20261224b',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
@@ -57,8 +57,13 @@ self.addEventListener('activate', event => {
 self.addEventListener('push', event => {
   let m = {};
   try { m = event.data.json(); } catch (e) { /* show a plain notice */ }
-  event.waitUntil(self.registration.showNotification(m.title || 'Bus coming', {
-    body: m.body || '', tag: 'ptf-bus-coming', renotify: true, vibrate: [300, 150, 300], icon: 'icon-192.png'
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(all => {
+    // With the map on screen, the page does its own buzzing.
+    const quiet = all.some(c => c.visibilityState === 'visible');
+    return self.registration.showNotification(m.title || 'Bus coming', {
+      body: m.body || '', tag: 'ptf-bus-coming', icon: 'icon-192.png',
+      ...(quiet ? { silent: true } : { renotify: true, vibrate: [300, 150, 300] })
+    });
   }));
 });
 

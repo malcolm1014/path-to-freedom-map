@@ -122,6 +122,10 @@
     return { state: leaveIn <= 5 ? 'soon' : 'relax', leaveIn };
   }
 
+  /* Minutes ahead to send a closed-app buzz: time to walk there and be early,
+     never less than the usual 3. */
+  const leadMinutes = (walk, estimated) => Math.max(ARRIVING_MIN, walk + (estimated ? EST_BUFFER_MIN : BUFFER_MIN));
+
   /* When buses come to this stop on one date: first, last, typical gap. */
   function dayPattern(data, stop, ymd) {
     const deps = departuresOn(data, stop, ymd);
@@ -285,7 +289,7 @@
   }
 
   const api = { miles, walkMinutes, nowInZone, addDays, serviceRuns, serviceOnDays,
-    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert, arriving, tripAhead, highlights, upcoming, liveNear };
+    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert, arriving, tripAhead, highlights, upcoming, liveNear, leadMinutes };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BusNext = api;
 })(this);

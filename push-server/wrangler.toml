@@ -7,10 +7,10 @@ crons = ["* * * * *"]
 
 [vars]
 ALLOWED_ORIGIN = "https://malcolm1014.github.io"
-VAPID_PUBLIC = ""   # from: node make-keys.js
+VAPID_PUBLIC = "BLtk4jFJe37Q7-B3NLIY8xFPHuB_a7ROjYQDmJtpb7syqTps6LvkUxUZ1IJTNUvsYa7V8IvBTSmNHITENJjDao4"   # from: node make-keys.js
 VAPID_SUBJECT = "https://malcolm1014.github.io/path-to-freedom-map/"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "ptf-bus-push"
-database_id = ""    # from: npx wrangler d1 create ptf-bus-push
+database_id = "fc7182be-e7f0-413d-a9b6-fbad4e694a52"    # from: npx wrangler d1 create ptf-bus-push

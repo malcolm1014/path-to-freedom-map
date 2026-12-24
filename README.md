@@ -47,6 +47,9 @@ dated, so it can be kept current instead of forgotten in a drawer.
 - **Near me** — the ◎ button uses browser geolocation to sort the
   resource list by distance and drop a pulsing dot at your location.
   Location never leaves the browser.
+- **Bus alerts** (opt-in) — with alerts on, the nearby stop's name and its
+  next 2 hours of bus times go to `push-server/` so the phone can buzz with
+  the map closed. No location, name or account is sent.
 - **Resource list** — every visible pin is also listed in the sidebar;
   click a row to fly to it and open its popup. Marker clustering keeps
   dense areas readable.
@@ -86,7 +89,8 @@ dated, so it can be kept current instead of forgotten in a drawer.
   locally (a remembered county/location choice, no accounts or
   tracking) — useful on a shared library computer that doesn't reset
   between patrons.
-- Location, once granted, is only ever used client-side.
+- Location, once granted, is only ever used client-side. (Opt-in bus alerts
+  send a nearby stop's name to the alert server; see above.)
 
 **Accessibility & reach**
 - **English/Spanish toggle** — a UI-wide i18n layer (`data-i18n`
