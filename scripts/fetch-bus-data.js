@@ -49,7 +49,12 @@ const OUT_PATH = path.join(ROOT, 'bus-data.js');
 // TriBus's backend/.env.example documents as independently verified live.
 const AGENCIES = [
   { id: 'hernando', label: 'Hernando County Transit (TheBus)', county: 'Hernando',
-    feedUrl: 'https://www.hernandocounty.us/media/u5visq0k/gtfs-file.zip' },
+    // The county gives each new timetable a new address and leaves old ones
+    // up, so take the link from its page. feedUrl is only the fallback.
+    feedPage: 'https://www.hernandocounty.us/living-here/transit-thebus/',
+    feedUrl: 'https://www.hernandocounty.us/media/igrj0hi0/gtfs-10102026.zip',
+    // The feed says "Route 2"; the county's pages and riders also say "Blue".
+    routeNames: { 'Route 1': 'Route 1 Red', 'Route 2': 'Route 2 Blue', 'Route 3': 'Route 3 Purple', 'Route 4': 'Route 4 Green' } },
   { id: 'pasco', label: 'Pasco County Public Transportation (GoPasco)', county: 'Pasco',
     feedUrl: 'https://gopasco.rideralerts.com/InfoPoint/gtfs-zip.ashx' },
 ];
@@ -237,6 +242,21 @@ function simplifyShapePoints(latLonPoints, toleranceMeters) {
   return douglasPeucker(pts, toleranceMeters).map((p) => [p.lat, p.lon]);
 }
 
+/* The timetable an agency links from its own page today. */
+async function currentFeedUrl(agency) {
+  if (!agency.feedPage) return agency.feedUrl;
+  try {
+    const res = await fetch(agency.feedPage, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(30000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const link = (await res.text()).match(/href="([^"]*gtfs[^"]*\.zip)"/i);
+    if (!link) throw new Error('no timetable link on the page');
+    return new URL(link[1], agency.feedPage).href;
+  } catch (err) {
+    console.warn(`[fetch-bus-data] [${agency.id}] WARNING: using the fallback timetable address, which may be old: ${err.message}`);
+    return agency.feedUrl;
+  }
+}
+
 /* ============ transform: flatten relational GTFS tables into a
    stop-keyed + route-keyed structure, namespaced per agency so several
    agencies can merge with zero id collisions ============ */
@@ -279,7 +299,7 @@ function transform({ agency, routes, trips, stops, stopTimes, calendar, calendar
   const routeById = {};
   for (const r of routes) {
     routeById[ns(r.route_id)] = {
-      id: ns(r.route_id), shortName: r.route_short_name || '', longName: r.route_long_name || '',
+      id: ns(r.route_id), shortName: r.route_short_name || '', longName: (agencyMeta.routeNames || {})[r.route_long_name] || r.route_long_name || '',
       color: r.route_color ? `#${r.route_color}` : null, textColor: r.route_text_color ? `#${r.route_text_color}` : null,
       stopIds: [], shapePoints: [], agencyId: agencyMeta.id, agencyLabel: agencyMeta.label,
     };
@@ -425,7 +445,9 @@ async function main() {
   const previous = readPreviousBusData();
   const results = [];
   for (const agency of AGENCIES) {
-    const files = await fetchGtfs(agency);
+    const feedUrl = await currentFeedUrl(agency);
+    console.log(`[fetch-bus-data] [${agency.id}] ${feedUrl}`);
+    const files = await fetchGtfs({ ...agency, feedUrl });
     const tables = parseAllGtfs(files);
     const data = transform(tables, agency);
     results.push({ id: agency.id, label: agency.label, county: agency.county, timezone: data.agencyTimezone, data });

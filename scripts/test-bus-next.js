@@ -145,6 +145,8 @@ assert.deepStrictEqual([B.leadMinutes(0), B.leadMinutes(10), B.leadMinutes(10, t
   B.applyHolidays(real);
   for (const ymd of ['20261224', '20261225', '20270101']) assert.strictEqual(running('hernando', ymd), '', 'TheBus closed ' + ymd);
   for (const ymd of ['20261225', '20270101']) assert.strictEqual(running('pasco', ymd), '', 'GoPasco closed ' + ymd);
+  for (const ymd of ['20261227', '20270103']) assert.strictEqual(running('hernando', ymd), '', 'TheBus never runs on Sunday ' + ymd);
+  assert.notStrictEqual(running('hernando', '20261226'), '', 'but does on Saturday');
   assert.notStrictEqual(normal.thu, normal.sat);
   for (const ymd of ['20261224', '20261231']) assert.strictEqual(running('pasco', ymd), normal.sat, 'Saturday schedule ' + ymd);
   assert.strictEqual(running('pasco', '20270107'), normal.thu);

@@ -49,7 +49,9 @@
      Checked 2026-12-24. The 2027 dates were not posted yet: they follow each
      agency's standing list of no-service holidays. */
   const HOLIDAYS = {
-    hernando: { closed: ['20261224', '20261225', '20270101', '20270118'], saturday: [] },
+    // Its feed marks some service as daily, but TheBus runs Monday to Saturday
+    // only (county notice of 2026-08-14).
+    hernando: { closed: ['20261224', '20261225', '20270101', '20270118'], saturday: [], noSundays: true },
     pasco: { closed: ['20261225', '20270101'], saturday: ['20261224', '20261231'] },
   };
 
@@ -63,6 +65,7 @@
       });
       for (const svc of mine) {
         svc.removedDates.push(...h.closed);
+        if (h.noSundays) { svc.sunday = false; svc.addedDates = svc.addedDates.filter(ymd => dayName(ymd) !== 'sunday'); }
         svc.extraDates = [];
         for (const [ymd, runs] of swaps) (runs.has(svc) ? svc.extraDates : svc.removedDates).push(ymd);
       }
