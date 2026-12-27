@@ -132,13 +132,20 @@
 
   /* Next departures from `now`, including yesterday's after-midnight trips,
      looking up to a week ahead. `wait` is minutes from now. */
-  function nextDepartures(data, stop, now, limit = 4) {
+  function nextDepartures(data, stop, now, limit = 4, useLive = true) {
     const out = [];
     for (let day = -1; day <= 7; day++) {
       const ymd = addDays(now.ymd, day);
       for (const d of departuresOn(data, stop, ymd)) {
         const wait = day * 1440 + d.minutes - now.minutes;
-        if (wait >= 0) out.push({ ...d, wait });
+        // data.live (see bus-adapt.js) knows how late some of today's trips are.
+        const live = day === 0 && useLive && data.live && data.live.get(d.tripId);
+        const at = live ? live.trip.times[live.pattern.stops.findIndex(s => s.id === stop.id)] : undefined;
+        if (at === undefined) { if (wait >= 0) out.push({ ...d, wait }); continue; }
+        const passed = live.along(stop.id);
+        if (passed) { if (wait >= 0) out.push({ ...d, wait, passed: true }); continue; }
+        const real = Math.floor(live.expected(at) - now.minutes);
+        if (real >= 0) out.push({ ...d, wait: real, late: Math.round(live.delay), shifted: real - wait });
       }
       // day+1 can't add anything earlier than what a full day already holds.
       if (day >= 0 && out.length >= limit) break;
@@ -199,7 +206,7 @@
       if (advice.state !== 'now' && advice.state !== 'soon') continue;
       if (best && best.dep.wait <= dep.wait) continue;
       // The key names the route and direction; `total` says which bus.
-      const total = now.minutes + dep.wait;
+      const total = now.minutes + dep.wait - (dep.shifted || 0); // the scheduled minute: same bus, same key
       const key = [addDays(now.ymd, Math.floor(total / 1440)), dep.route.routeId, dep.headsign].join('|');
       best = { stop, walk, dep, advice, key, total };
     }
@@ -258,7 +265,7 @@
     return nextDepartures(data, near.stop, now, 10)
       .filter(dep => dep.wait <= ARRIVING_MIN)
       .map(dep => {
-        const total = now.minutes + dep.wait;
+        const total = now.minutes + dep.wait - (dep.shifted || 0);
         const key = ['soon', addDays(now.ymd, Math.floor(total / 1440)), dep.route.routeId, dep.headsign].join('|');
         return { stop: near.stop, walk: near.walk, dep, key, total };
       });
@@ -269,7 +276,7 @@
   function upcoming(data, stop, date, limit = 120) {
     const tz = data.agencyTimezone, now = nowInZone(date, tz);
     const base = Math.floor(date.getTime() / 60000) * 60;
-    return nextDepartures(data, stop, now, limit).map(dep => {
+    return nextDepartures(data, stop, now, limit, false).map(dep => {
       let at = base + dep.wait * 60;
       // Wall-clock arithmetic is an hour out across a daylight-saving change.
       const off = (nowInZone(new Date(at * 1000), tz).minutes - (now.minutes + dep.wait) % 1440 + 2160) % 1440 - 720;

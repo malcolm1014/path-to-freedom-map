@@ -966,7 +966,8 @@
      stays hidden — see the BUS_DATA guard further down, same non-fatal
      pattern as the Fuse.js CDN check. -->
 <script src="bus-data.js?v=20261226a"></script>
-<script src="bus-next.js?v=20261226a"></script>
+<script src="bus-next.js?v=20261227a"></script>
+<script src="bus-adapt.js?v=20261227a"></script>
 <!-- ZIP code -> county lookup for the county search box (scripts/fetch-fl-zip-counties.js,
      US Census Bureau ZCTA-county crosswalk). Optional — if this fails to load,
      the county search box just falls back to name-only matching. -->
@@ -1030,12 +1031,13 @@ const I18N = {
     'nb.alertOn': "🔔 Alert me when to leave and when a bus is close", 'nb.alertOff': "🔕 Turn alerts off",
     'nb.alertNote': "Works with the map closed too, for 12 hours after you last had it open. Closed alerts use scheduled times, not live buses. Open the map again for more. To do this, your nearby stop's name and bus times are kept on this map's alert server until they are sent. Your location is not. Alerts can be late or missed, so don't rely on them as your only reminder.",
     'nb.alertBlocked': "Notifications are blocked or not supported here. Allow them for this site. On iPhone, first add this map to your Home Screen.",
+    'nb.late': "Running about {min} late", 'nb.lateSched': "Running about {min} late now, but it may catch up. Go by the scheduled time.", 'nb.early': "Running about {min} early", 'nb.adjusted': "Time adjusted from where the bus is now", 'nb.passed': "This bus may have already gone by",
     'nb.liveTitle': "Live buses near you", 'nb.liveBus': "{route}: {mi} mi away", 'nb.liveEta': "roughly {min} min",
     'nb.closer': "getting closer", 'nb.away': "moving away", 'nb.still': "stopped",
     'nb.liveArea': "{route} bus is in your area", 'nb.liveHere': "{route} bus is almost here", 'nb.liveStop': "{mi} mi away. Stop: {stop}, {min} min walk",
     'nb.liveNone': "No live bus is reporting on your nearby routes right now. Use the times below.", 'nb.liveOff': "Live bus positions are not available right now. Use the times below.",
     'nb.liveNote': "Distance is a straight line from you, updated about every 20 seconds. A bus getting closer may be going the other way. Check its sign. Your phone buzzes at 1 mile and again at 1/4 mile. iPhones can't buzz from a web page.",
-    'nb.caveat': "Scheduled times, not live arrival predictions. Holidays and delays happen: get there early. Walk time is an estimate.",
+    'nb.caveat': "Scheduled times unless a bus is marked as adjusted. Holidays and delays happen: get there early. Walk time is an estimate.",
     'label.busRoutes': "Bus routes", 'bus.show': "🚌 Show bus routes",
     'bus.title': "Show bus routes and stops for counties this map covers transit for",
     'clearFilters.btn': "✕ Clear all filters",
@@ -1096,12 +1098,13 @@ const I18N = {
     'nb.alertOn': "🔔 Avísame cuándo salir y cuando un autobús esté cerca", 'nb.alertOff': "🔕 Desactivar avisos",
     'nb.alertNote': "También funciona con el mapa cerrado, durante 12 horas desde la última vez que lo tuviste abierto. Con el mapa cerrado se usan horarios programados, no autobuses en vivo. Vuelve a abrirlo para recibir más. Para esto, el nombre de tu parada cercana y sus horarios se guardan en el servidor de avisos de este mapa hasta que se envían. Tu ubicación no. Los avisos pueden retrasarse o perderse: no dependas solo de ellos.",
     'nb.alertBlocked': "Las notificaciones están bloqueadas o no se admiten aquí. Permítelas para este sitio. En iPhone, primero añade el mapa a la pantalla de inicio.",
+    'nb.late': "Va con unos {min} de retraso", 'nb.lateSched': "Ahora va con unos {min} de retraso, pero puede recuperarlos. Guíate por la hora programada.", 'nb.early': "Va unos {min} adelantado", 'nb.adjusted': "Hora ajustada según dónde está el autobús ahora", 'nb.passed': "Puede que este autobús ya haya pasado",
     'nb.liveTitle': "Autobuses en vivo cerca de ti", 'nb.liveBus': "{route}: a {mi} mi", 'nb.liveEta': "unos {min} min",
     'nb.closer': "acercándose", 'nb.away': "alejándose", 'nb.still': "detenido",
     'nb.liveArea': "El autobús {route} está en tu zona", 'nb.liveHere': "El autobús {route} está por llegar", 'nb.liveStop': "A {mi} mi. Parada: {stop}, {min} min a pie",
     'nb.liveNone': "Ningún autobús informa su posición en tus rutas cercanas ahora. Usa los horarios de abajo.", 'nb.liveOff': "Las posiciones en vivo no están disponibles ahora. Usa los horarios de abajo.",
     'nb.liveNote': "La distancia es en línea recta desde ti y se actualiza cada 20 segundos aproximadamente. Un autobús que se acerca puede ir en sentido contrario. Mira su letrero. El teléfono vibra a 1 milla y otra vez a 1/4 de milla. Los iPhone no pueden vibrar desde una página web.",
-    'nb.caveat': "Horarios programados, no predicciones en vivo. Hay feriados y retrasos: llega temprano. El tiempo a pie es aproximado.",
+    'nb.caveat': "Horarios programados, salvo los autobuses marcados como ajustados. Hay feriados y retrasos: llega temprano. El tiempo a pie es aproximado.",
     'label.busRoutes': "Rutas de autobús", 'bus.show': "🚌 Mostrar rutas de autobús",
     'bus.title': "Mostrar rutas y paradas de autobús para los condados que este mapa cubre",
     'clearFilters.btn': "✕ Borrar todos los filtros",
@@ -1584,6 +1587,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
       const r = BUS_DATA.routes[`pasco:${bus.routeId}`];
       if (r) return r;
     }
+    if (bus.agencyId === 'hernando' && bus.gtfsRouteId && BUS_DATA.routes[`hernando:${bus.gtfsRouteId}`]) return BUS_DATA.routes[`hernando:${bus.gtfsRouteId}`];
     if (bus.agencyId === 'hernando' && bus.routeName){
       const exact = Object.values(BUS_DATA.routes).find(r => r.agencyId === 'hernando' && r.longName === bus.routeName);
       if (exact) return exact;
@@ -1914,9 +1918,45 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     if (Date.now() - nbLiveTried < LIVE_POLL_MS - 6000) return; // the 15s timer drives this
     nbLiveTried = Date.now();
     getLiveBuses()
-      .then(({ buses }) => { nbLive = { buses, at:Date.now() }; nbLiveFailed = false; })
+      .then(({ buses }) => { nbLive = { buses, at:Date.now() }; nbLiveFailed = false; nbNote(buses); })
       .catch(() => { nbLiveFailed = true; })
       .then(() => renderNextBus());
+  }
+  /* Each bus is laid along the stops of the trip it says it is on, which shows
+     how late it is. Hernando buses count only when they name their trip; the
+     guessing used otherwise was only measured on Pasco buses.
+     BUS_DATA.live feeds BusNext.nextDepartures. */
+  const nbBusTracks = new Map();
+  let nbTrips = null; // { ymd, routes } for today
+  function nbMinute(){
+    return nbNow().minutes + new Date().getSeconds() / 60;
+  }
+  function nbNote(buses){
+    if (typeof BusAdapt === 'undefined') return;
+    const min = nbMinute();
+    for (const b of buses){
+      const route = matchLiveBusRoute(b);
+      if (!route || !Number.isFinite(b.lat) || !Number.isFinite(b.lon) || (b.agencyId !== 'pasco' && !b.trip)) continue;
+      // Count from when the bus reported, not from when we asked.
+      const age = b.positionAt ? Math.max(0, (Date.now() - Date.parse(b.positionAt)) / 60000) : 0;
+      BusAdapt.note(nbBusTracks, { busId:b.busId, routeId:route.id, lat:b.lat, lon:b.lon, trip:b.trip }, min - age);
+    }
+  }
+  function nbAdapt(){
+    BUS_DATA.live = null;
+    if (typeof BusAdapt === 'undefined' || !nbLive || Date.now() - nbLive.at > 75000) return;
+    const { ymd } = nbNow();
+    if (!nbTrips || nbTrips.ymd !== ymd) nbTrips = { ymd, routes:new Map(['pasco', 'hernando'].flatMap(a => [...BusAdapt.prepare(BUS_DATA, ymd, a)])) };
+    BUS_DATA.live = BusAdapt.adapt(nbTrips.routes, nbBusTracks, nbMinute());
+  }
+  /* What the live position says about one departure, or ''. */
+  function nbStatus(dep){
+    if (dep.passed) return t('nb.passed');
+    if (dep.late === undefined) return '';
+    const min = nbDuration(Math.abs(dep.late));
+    if (dep.late >= 2 && !dep.shifted) return nbText('nb.lateSched', { min });
+    const how = dep.late >= 2 ? nbText('nb.late', { min }) : dep.late <= -2 ? nbText('nb.early', { min }) : '';
+    return [how, dep.shifted ? t('nb.adjusted') : ''].filter(Boolean).join('. ');
   }
   const nbMiles = mi => mi < 0.1 ? '<0.1' : mi.toFixed(1);
 
@@ -2018,6 +2058,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     const html = `<div class="nb-card">
       <div class="nb-action">${esc(action)}</div>
       ${best ? `<div>${esc(nbText('nb.bus', { route:nbRoute(best.route), time:nbClock(best, now), wait:nbDuration(best.wait) }))}</div>` : ''}
+      ${best && nbStatus(best) ? `<div>${esc(nbStatus(best))}</div>` : ''}
       <div><b>${esc(stop.name)}</b></div>
       ${best ? `<div class="nb-muted">${esc(nbRide(best, stop))}</div>` : ''}
       <div class="nb-muted">${esc(nbText('nb.walk', { min:walk, mi:item.miles.toFixed(1) }))}</div>
@@ -2026,7 +2067,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
       <div class="nb-muted">${esc(patternText)}</div>
       <button type="button" class="nb-link" data-stop="${esc(stop.id)}">${esc(t('nb.map'))}</button>
     </div>`;
-    return { html, state: advice.state, key: stop.id + (best ? '|' + (now.minutes + best.wait) % 1440 : ''), action };
+    return { html, state: advice.state, key: stop.id + (best ? '|' + (now.minutes + best.wait - (best.shifted || 0)) % 1440 : ''), action };
   }
 
   /* Phone numbers come from this map's own verified transportation listings. */
@@ -2038,6 +2079,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   function renderNextBus(){
     nbAlertUi();
     if (nbOut.hidden) return;
+    nbAdapt();
     nbNotify();
     nbBtn.textContent = t('nb.close');
     if (!nbLoc){ nbOut.innerHTML = `<div class="nb-card">${esc(t(nbProblem || 'nb.locating'))}</div>`; return; }
