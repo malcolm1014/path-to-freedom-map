@@ -389,11 +389,16 @@ function transform({ agency, routes, trips, stops, stopTimes, calendar, calendar
     tripRoads[tripId] = ns(id);
   }
 
-  return { agencyTimezone, services, routes: routesOut, stops: stopsOut, roads, tripRoads };
+  // Each trip's stops in the agency's own order: stops due in the same minute
+  // can't be put in order from their times.
+  const tripOrders = {};
+  for (const [tripId, rows] of stopTimesByTrip) if (tripInfo[tripId]) tripOrders[tripId] = rows.map((st) => ns(st.stop_id)).filter((id) => stopById[id]);
+
+  return { agencyTimezone, services, routes: routesOut, stops: stopsOut, roads, tripRoads, tripOrders };
 }
 
 function mergeAgencyData(agencyResults) {
-  const merged = { generatedAt: new Date().toISOString(), agencyTimezone: 'America/New_York', agencies: {}, services: {}, routes: {}, stops: {}, roads: {}, tripRoads: {} };
+  const merged = { generatedAt: new Date().toISOString(), agencyTimezone: 'America/New_York', agencies: {}, services: {}, routes: {}, stops: {}, roads: {}, tripRoads: {}, tripOrders: {} };
   for (const { id, label, county, timezone, data } of agencyResults) {
     merged.agencies[id] = { label, county, timezone, stopCount: Object.keys(data.stops).length, routeCount: Object.keys(data.routes).length };
     Object.assign(merged.services, data.services);
@@ -401,6 +406,7 @@ function mergeAgencyData(agencyResults) {
     Object.assign(merged.stops, data.stops);
     Object.assign(merged.roads, data.roads);
     Object.assign(merged.tripRoads, data.tripRoads);
+    Object.assign(merged.tripOrders, data.tripOrders);
   }
   return merged;
 }
@@ -429,7 +435,15 @@ function compactForWire(data) {
   // roads: a list of lines. tripRoads: [trip's pool index, road's place in the list, ...].
   const roadIds = Object.keys(data.roads), place = new Map(roadIds.map((id, i) => [id, i]));
   const tripRoads = Object.entries(data.tripRoads).flatMap(([tripId, id]) => (poolIndexByString.has(tripId) ? [poolIndexByString.get(tripId), place.get(id)] : []));
-  return { ...data, stops, roads: roadIds.map((id) => data.roads[id]), tripRoads, stringPool: pool };
+  // orders: lists of stop ids. tripOrders: [trip's pool index, order's place, ...].
+  const orders = [], orderPlace = new Map();
+  const tripOrders = Object.entries(data.tripOrders).flatMap(([tripId, ids]) => {
+    if (!poolIndexByString.has(tripId)) return [];
+    const key = ids.join();
+    if (!orderPlace.has(key)) { orderPlace.set(key, orders.length); orders.push(ids); }
+    return [poolIndexByString.get(tripId), orderPlace.get(key)];
+  });
+  return { ...data, stops, orders, tripOrders, roads: roadIds.map((id) => data.roads[id]), tripRoads, stringPool: pool };
 }
 
 /** Refuses to trust a dataset that looks like a broken/truncated feed pull rather than a real update. */

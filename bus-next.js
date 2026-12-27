@@ -247,10 +247,27 @@
 
   /* Where this bus goes after `stopId`: later stops on the same trip. */
   function tripAhead(data, dep, stopId) {
-    return tripStops(data, dep.tripId)
+    return inOrder(data, dep.tripId, tripStops(data, dep.tripId), x => x[0].id, x => x[1][3])
       .filter(([stop, a]) => stop.id !== stopId && a[3] >= dep.minutes)
-      .map(([stop, a]) => ({ name: stop.name, minutes: Math.floor(a[3]), estimated: a[4] === 1 }))
-      .sort((a, b) => a.minutes - b.minutes);
+      .map(([stop, a]) => ({ name: stop.name, minutes: Math.floor(a[3]), estimated: a[4] === 1 }));
+  }
+
+  /* One trip's calls in the agency's own stop order. Sorting by time alone
+     flips stops due in the same minute. */
+  const orderCache = new WeakMap();
+  function inOrder(data, tripId, calls, idOf, minuteOf) {
+    const byTime = calls.slice().sort((a, b) => minuteOf(a) - minuteOf(b));
+    if (!data.orders || !data.tripOrders) return byTime;
+    if (!orderCache.has(data)) {
+      const m = new Map();
+      for (let i = 0; i < data.tripOrders.length; i += 2) m.set(data.stringPool[data.tripOrders[i]], data.orders[data.tripOrders[i + 1]]);
+      orderCache.set(data, m);
+    }
+    const waiting = new Map(); // a trip can call at one stop twice
+    for (const c of byTime) { const id = idOf(c); if (!waiting.has(id)) waiting.set(id, []); waiting.get(id).push(c); }
+    const out = [];
+    for (const id of orderCache.get(data).get(tripId) || []) { const q = waiting.get(id); if (q && q.length) out.push(q.shift()); }
+    return out.length === calls.length ? out : byTime;
   }
 
   /* A few stops spread along the way, always ending with the last one. */
@@ -330,7 +347,7 @@
   }
 
   const api = { miles, walkMinutes, nowInZone, addDays, serviceRuns, serviceOnDays,
-    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert, arriving, tripAhead, highlights, upcoming, liveNear, leadMinutes, applyHolidays };
+    departuresOn, nextDepartures, advise, dayPattern, nearby, dueAlert, isNewAlert, arriving, tripAhead, inOrder, highlights, upcoming, liveNear, leadMinutes, applyHolidays };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BusNext = api;
 })(this);

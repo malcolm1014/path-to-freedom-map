@@ -91,6 +91,15 @@ for (const [agency, name] of [['pasco', (t, p) => t.name], ['hernando', t => t.i
   A.note(t, { ...bus, trip: '0001|Nowhere' }, start);
   assert.strictEqual(A.adapt(routes, t, start).size, 0, 'a trip we do not have: quiet');
 }
+// Stops keep the agency's order even when due in the same minute.
+{
+  const order = new Map();
+  for (let i = 0; i < data.tripOrders.length; i += 2) order.set(data.stringPool[data.tripOrders[i]], data.orders[data.tripOrders[i + 1]].join());
+  for (const agency of ['pasco', 'hernando']) for (const ps of A.prepare(data, '20261228', agency).values()) for (const p of ps.values()) for (const tr of p.trips) {
+    assert.strictEqual(p.stops.map(s => s.id).join(), order.get(tr.id), tr.id + ' stop order');
+    assert.ok(tr.times.every((m, i) => !i || m >= tr.times[i - 1]), tr.id + ' times run forward');
+  }
+}
 // Placing buses on their road, both agencies.
 for (const agency of ['pasco', 'hernando']) {
   const all = A.prepare(data, '20261228', agency);

@@ -35,7 +35,7 @@
     }
     const routes = new Map();
     for (const trip of trips.values()) {
-      trip.calls.sort((a, b) => a[0] - b[0]);
+      trip.calls = Next.inOrder(data, trip.id, trip.calls, c => c[1].id, c => c[0]);
       if (trip.calls.length < 3) continue;
       const key = trip.calls.map(c => c[1].id).join();
       if (!routes.has(trip.routeId)) routes.set(trip.routeId, new Map());
