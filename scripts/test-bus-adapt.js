@@ -91,4 +91,32 @@ for (const [agency, name] of [['pasco', (t, p) => t.name], ['hernando', t => t.i
   A.note(t, { ...bus, trip: '0001|Nowhere' }, start);
   assert.strictEqual(A.adapt(routes, t, start).size, 0, 'a trip we do not have: quiet');
 }
+// Placing buses on their road, both agencies.
+for (const agency of ['pasco', 'hernando']) {
+  const all = A.prepare(data, '20261228', agency);
+  let roads = 0, trips = 0, checked = 0;
+  for (const [routeId, patterns] of all) for (const p of patterns.values()) {
+    trips++;
+    const tr = p.trips[0], road = A.roadOf(data, p, tr);
+    if (!road) continue;
+    roads++;
+    assert.strictEqual(road.stops.length, p.stops.length);
+    assert.ok(road.stops.every((x, i) => !i || x >= road.stops[i - 1] - 0.011), 'stops run forward along the road');
+    const t = new Map(), key = 'r|' + routeId, said = agency === 'pasco' ? tr.name : tr.id.split(':')[1];
+    const v = road.line[road.line.length >> 1], due = tr.times[tr.times.length >> 1], bus = { busId: 'r', routeId, lat: v[0], lon: v[1], trip: said, mph: 30 };
+    A.follow(data, all, t, bus, due);
+    if (!t.has(key)) continue;
+    const at = m => A.whereNow(t, key, m), a0 = at(due), a1 = at(due + 0.5), a9 = at(due + 9);
+    assert.ok(Next(v, a0) < 0.01, 'starts where it reported');
+    assert.ok(a1.at - a0.at <= 0.2501 && a1.at >= a0.at, 'half a minute at 30 mph is a quarter mile at most');
+    assert.strictEqual(a9.at, at(due + 1).at, 'stops moving after a minute without news');
+    assert.strictEqual(at(due - 1).at, a0.at, 'never moves back');
+    A.follow(data, all, t, { ...bus, lat: v[0] + 1 }, due + 1);
+    assert.strictEqual(A.whereNow(t, key, due + 1), null, 'off its road: no estimate');
+    checked++;
+  }
+  console.log(agency, 'stop patterns with a road:', roads, 'of', trips, '- checked', checked);
+  assert.ok(roads > trips * 0.8 && checked > roads * 0.5);
+}
+function Next(v, p) { return B.miles({ lat: v[0], lng: v[1] }, { lat: p.lat, lng: p.lon }); }
 console.log('bus-adapt: all checks passed');

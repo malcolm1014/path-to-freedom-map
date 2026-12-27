@@ -380,16 +380,27 @@ function transform({ agency, routes, trips, stops, stopTimes, calendar, calendar
   const routesOut = {};
   for (const r of Object.values(routeById)) routesOut[r.id] = r;
 
-  return { agencyTimezone, services, routes: routesOut, stops: stopsOut };
+  // The road each trip follows, for placing live buses (bus-adapt.js).
+  const roads = {}, tripRoads = {};
+  for (const tripId of stopTimesByTrip.keys()) {
+    const id = tripInfo[tripId] && tripInfo[tripId].shapeId;
+    if (!id || !shapePointsById.has(id)) continue;
+    roads[ns(id)] = shapePointsById.get(id).map((p) => p.map((v) => Math.round(v * 1e5) / 1e5));
+    tripRoads[tripId] = ns(id);
+  }
+
+  return { agencyTimezone, services, routes: routesOut, stops: stopsOut, roads, tripRoads };
 }
 
 function mergeAgencyData(agencyResults) {
-  const merged = { generatedAt: new Date().toISOString(), agencyTimezone: 'America/New_York', agencies: {}, services: {}, routes: {}, stops: {} };
+  const merged = { generatedAt: new Date().toISOString(), agencyTimezone: 'America/New_York', agencies: {}, services: {}, routes: {}, stops: {}, roads: {}, tripRoads: {} };
   for (const { id, label, county, timezone, data } of agencyResults) {
     merged.agencies[id] = { label, county, timezone, stopCount: Object.keys(data.stops).length, routeCount: Object.keys(data.routes).length };
     Object.assign(merged.services, data.services);
     Object.assign(merged.routes, data.routes);
     Object.assign(merged.stops, data.stops);
+    Object.assign(merged.roads, data.roads);
+    Object.assign(merged.tripRoads, data.tripRoads);
   }
   return merged;
 }
@@ -415,7 +426,10 @@ function compactForWire(data) {
   for (const [stopId, stop] of Object.entries(data.stops)) {
     stops[stopId] = { ...stop, routes: stop.routes.map((r) => ({ ...r, arrivals: r.arrivals.map((a) => [intern(a.tripId), intern(a.serviceId), intern(a.headsign), a.minutes, ...(a.estimated ? [1] : [])]) })) };
   }
-  return { ...data, stops, stringPool: pool };
+  // roads: a list of lines. tripRoads: [trip's pool index, road's place in the list, ...].
+  const roadIds = Object.keys(data.roads), place = new Map(roadIds.map((id, i) => [id, i]));
+  const tripRoads = Object.entries(data.tripRoads).flatMap(([tripId, id]) => (poolIndexByString.has(tripId) ? [poolIndexByString.get(tripId), place.get(id)] : []));
+  return { ...data, stops, roads: roadIds.map((id) => data.roads[id]), tripRoads, stringPool: pool };
 }
 
 /** Refuses to trust a dataset that looks like a broken/truncated feed pull rather than a real update. */

@@ -207,7 +207,121 @@
     return out;
   }
 
-  const api = { isTrip, prepare, fit, note, match, adapt, expected };
+  /* ---- Where a bus is now, along the real road ----
+     A position is already some seconds old when it arrives. The bus is placed
+     on its trip's road (GTFS shape) and moved on at its speed until the next
+     report. Scored by scripts/eval-bus-position.js. */
+  const ON_ROAD = 0.1;       // miles from the road before we don't trust it
+  const STOP_TO_ROAD = 0.4;  // stops can sit well off the drawn line
+  const MOVE_MAX = 1;        // minutes to keep moving a bus without news
+  const TOP_MPH = 65;
+
+  /* A road in miles, with how far along it each of the trip's stops is. */
+  const roadCache = new WeakMap();
+  function roadOf(data, pattern, trip) {
+    if (!data.roads || !data.tripRoads) return null;
+    if (!roadCache.has(data)) {
+      const of = new Map();
+      for (let i = 0; i < data.tripRoads.length; i += 2) of.set(data.stringPool[data.tripRoads[i]], data.tripRoads[i + 1]);
+      roadCache.set(data, { of, built: new Map() });
+    }
+    const { of, built } = roadCache.get(data), n = of.get(trip.id);
+    if (n === undefined) return null;
+    if (!built.has(pattern)) built.set(pattern, new Map());
+    const mine = built.get(pattern);
+    if (mine.has(n)) return mine.get(n);
+    // Long straight pieces are cut up, so stops have enough places to attach.
+    const line = data.roads[n].flatMap((b, i, all) => {
+      if (!i) return [b];
+      const a = all[i - 1], cuts = Math.ceil(Math.hypot((b[0] - a[0]) * 69.05, (b[1] - a[1]) * 61) / 0.05) || 1;
+      return Array.from({ length: cuts }, (_, k) => [a[0] + (b[0] - a[0]) * (k + 1) / cuts, a[1] + (b[1] - a[1]) * (k + 1) / cuts]);
+    });
+    const pts = line.map(([lat, lon]) => pattern.xy({ lat, lon })), along = [0];
+    for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    let road = { xy: pattern.xy, line, pts, along, stops: [] };
+    // Stops in order along the road, at the least total distance from it.
+    let prev = [{ at: 0, cost: 0, from: null }];
+    for (const stop of pattern.stops) {
+      const cur = [];
+      for (const s of spotsOn(road, stop, STOP_TO_ROAD)) {
+        let from = null;
+        for (const p of prev) if (p.at <= s.at + 0.01 && (!from || p.cost < from.cost)) from = p;
+        if (from) cur.push({ at: s.at, cost: from.cost + s.off * s.off, from });
+      }
+      if (!cur.length) { road = null; break; }
+      prev = cur;
+    }
+    if (road) for (let e = prev.reduce((a, b) => (b.cost < a.cost ? b : a)); e.from; e = e.from) road.stops.unshift(e.at);
+    mine.set(n, road);
+    return road;
+  }
+  function spotsOn(road, p, max) {
+    const [x, y] = road.xy(p), { pts, along } = road, out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i], dx = pts[i + 1][0] - ax, dy = pts[i + 1][1] - ay, len2 = dx * dx + dy * dy;
+      const f = len2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+      const off = Math.hypot(x - ax - f * dx, y - ay - f * dy);
+      if (off <= max) out.push({ at: along[i] + f * (along[i + 1] - along[i]), off });
+    }
+    return out;
+  }
+
+  /* Remember a report on its road. `min` is when the bus was there. */
+  function follow(data, routes, roadTracks, bus, min) {
+    const key = bus.busId + '|' + bus.routeId;
+    let t = roadTracks.get(key);
+    if (t && t.trip === bus.trip && min <= t.min && min > t.min - 60) return; // nothing new
+    if (!bus.trip) { roadTracks.delete(key); return; }
+    if (!t || t.trip !== bus.trip || min <= t.min) {
+      let found = null;
+      for (const pattern of (routes.get(bus.routeId) || new Map()).values()) for (const trip of pattern.trips) if (!found && isTrip(trip, bus.routeId, bus.trip)) found = { pattern, trip };
+      const road = found && roadOf(data, found.pattern, found.trip);
+      if (!road) { roadTracks.delete(key); return; }
+      t = { trip: bus.trip, times: found.trip.times, road, past: [], min: -1e9 };
+      roadTracks.set(key, t);
+    }
+    const last = t.past[t.past.length - 1];
+    let best = null;
+    for (const s of spotsOn(t.road, bus, ON_ROAD)) {
+      let cost;
+      if (last) {
+        const gone = s.at - last.at;
+        if (gone < -0.05 || gone > (min - last.min) * TOP_MPH / 60 + 0.15) continue;
+        cost = s.off + 0.05 * Math.abs(gone);
+      } else {
+        // The road may pass here twice: take the pass the timetable suits.
+        const late = min - timeAt({ along: t.road.stops }, t.times, s.at);
+        if (late < EARLY - 4 || late > LATE_KNOWN) continue;
+        cost = s.off + 0.01 * Math.abs(late);
+      }
+      if (!best || cost < best.cost) best = { at: s.at, cost };
+    }
+    if (!best) { roadTracks.delete(key); return; } // off its road: show the plain report
+    t.min = min;
+    t.past.push({ at: last ? Math.max(best.at, last.at) : best.at, min });
+    while (t.past.length > 2 && t.past[1].min <= min - 2) t.past.shift();
+    const first = t.past[0], now = t.past[t.past.length - 1];
+    // Its own speedometer if it sends one, else its pace over about 2 minutes.
+    t.mph = Number.isFinite(bus.mph) ? bus.mph : now.min - first.min > 0.2 ? (now.at - first.at) / (now.min - first.min) * 60 : 0;
+    t.mph = Math.max(0, Math.min(TOP_MPH, t.mph));
+  }
+
+  /* Best estimate of where a followed bus is at `min`, or null. */
+  function whereNow(roadTracks, key, min) {
+    const t = roadTracks.get(key);
+    if (!t) return null;
+    const { road } = t, now = t.past[t.past.length - 1];
+    const end = Math.max(now.at, road.stops[road.stops.length - 1]);
+    const at = Math.min(end, now.at + t.mph / 60 * Math.max(0, Math.min(MOVE_MAX, min - t.min)));
+    let i = 1;
+    while (i < road.along.length - 1 && road.along[i] < at) i++;
+    const gap = road.along[i] - road.along[i - 1], f = gap ? Math.max(0, Math.min(1, (at - road.along[i - 1]) / gap)) : 0;
+    const a = road.line[i - 1], b = road.line[i], p = road.pts[i - 1], q = road.pts[i];
+    return { lat: a[0] + f * (b[0] - a[0]), lon: a[1] + f * (b[1] - a[1]), at,
+      course: gap ? (Math.atan2(q[0] - p[0], q[1] - p[1]) * 180 / Math.PI + 360) % 360 : null };
+  }
+
+  const api = { isTrip, prepare, fit, note, match, adapt, expected, roadOf, follow, whereNow };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BusAdapt = api;
 })(this);

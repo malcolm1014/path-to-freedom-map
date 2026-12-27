@@ -965,9 +965,9 @@
      fails to load, BUS_DATA is simply undefined and the "Bus routes" toggle
      stays hidden — see the BUS_DATA guard further down, same non-fatal
      pattern as the Fuse.js CDN check. -->
-<script src="bus-data.js?v=20261226a"></script>
+<script src="bus-data.js?v=20261227b"></script>
 <script src="bus-next.js?v=20261227a"></script>
-<script src="bus-adapt.js?v=20261227a"></script>
+<script src="bus-adapt.js?v=20261227b"></script>
 <!-- ZIP code -> county lookup for the county search box (scripts/fetch-fl-zip-counties.js,
      US Census Bureau ZCTA-county crosswalk). Optional — if this fails to load,
      the county search box just falls back to name-only matching. -->
@@ -1610,12 +1610,12 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     const route = matchLiveBusRoute(bus);
     const label = (route && (route.shortName || route.longName)) || bus.routeName || (bus.routeId ? `Route ${bus.routeId}` : 'Bus');
     const agencyLabel = BUS_DATA.agencies[bus.agencyId] ? BUS_DATA.agencies[bus.agencyId].label : bus.agencyId;
-    const ageSec = Math.max(0, Math.round((Date.now() - new Date(fetchedAt).getTime()) / 1000));
+    const ageSec = Math.max(0, Math.round((Date.now() - new Date(bus.positionAt || fetchedAt).getTime()) / 1000));
     return `<div class="popup">
       <span class="live-badge"><span class="dot"></span>Live position</span>
       <h3>${esc(label)}</h3>
       <span class="tag" style="color:${esc((route && route.color) || getCSS('--c-transportation'))}; border-color:${esc((route && route.color) || getCSS('--c-transportation'))}">${esc(agencyLabel)}</span>
-      <p>${bus.speed != null ? Math.round(bus.speed) + ' mph. ' : ''}Position reported ${ageSec}s ago — refreshes automatically while this layer is on.</p>
+      <p>${bus.speed != null ? Math.round(bus.speed) + ' mph. ' : ''}Last reported ${ageSec}s ago. Between reports the map estimates where the bus is — refreshes automatically while this layer is on.</p>
     </div>`;
   }
 
@@ -1630,6 +1630,16 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   function animateLiveBuses(){
     const now = Date.now();
     for (const entry of liveBusMarkers.values()){
+      const spot = liveSpot(entry.roadKey);
+      if (spot){
+        // Glide off any gap between the last estimate and the new one.
+        const left = Math.max(0, 1 - (now - entry.animStart) / 4000);
+        entry.marker.setLatLng([spot.lat + entry.gapLat * left, spot.lon + entry.gapLng * left]);
+        const el = entry.marker.getElement();
+        const wedge = el && el.querySelector('.bus-live-marker');
+        if (wedge) wedge.style.transform = `rotate(${spot.course ?? entry.toHeading}deg)`;
+        continue;
+      }
       const t = Math.max(0, Math.min(1, (now - entry.animStart) / LIVE_POLL_MS));
       const lat = entry.fromLat + (entry.toLat - entry.fromLat) * t;
       const lng = entry.fromLng + (entry.toLng - entry.fromLng) * t;
@@ -1646,6 +1656,29 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     if (liveAnimFrameId == null && liveBusMarkers.size) liveAnimFrameId = requestAnimationFrame(animateLiveBuses);
   }
 
+  /* Where each bus is on its road right now (see bus-adapt.js). Reports are
+     aged by the server's clock, so a wrong phone clock doesn't matter. */
+  const liveRoads = new Map();
+  let todaysTrips = null; // { ymd, routes }
+  function tripsToday(){
+    const { ymd } = BusNext.nowInZone(new Date(), BUS_DATA.agencyTimezone);
+    if (!todaysTrips || todaysTrips.ymd !== ymd) todaysTrips = { ymd, routes:new Map(['pasco', 'hernando'].flatMap(a => [...BusAdapt.prepare(BUS_DATA, ymd, a)])) };
+    return todaysTrips.routes;
+  }
+  function minuteAt(ms){
+    return BusNext.nowInZone(new Date(ms), BUS_DATA.agencyTimezone).minutes + (ms / 60000) % 1;
+  }
+  function liveSpot(key){
+    return key && typeof BusAdapt !== 'undefined' ? BusAdapt.whereNow(liveRoads, key, minuteAt(Date.now())) : null;
+  }
+  function followBus(bus, route, fetchedAt, receivedAt){
+    if (typeof BusAdapt === 'undefined' || !route || !bus.trip || !BUS_DATA.roads) return null;
+    const age = bus.positionAt ? Math.max(0, Date.parse(fetchedAt) - Date.parse(bus.positionAt)) || 0 : 0;
+    BusAdapt.follow(BUS_DATA, tripsToday(), liveRoads, { busId:bus.busId, routeId:route.id, lat:bus.lat, lon:bus.lon, trip:bus.trip,
+      mph: bus.agencyId === 'pasco' ? bus.speed : null }, minuteAt(receivedAt - age));
+    return bus.busId + '|' + route.id;
+  }
+
   /* One download shared by the map layer and the next-bus panel. */
   let liveShared = null; // { at, promise }
   function getLiveBuses(){
@@ -1655,7 +1688,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
     const mine = liveShared = { at:Infinity }; // Infinity: still in flight, always shared
     mine.promise = fetch(LIVE_BUSES_URL, { signal:controller.signal, cache:'no-store' })
       .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
-      .then(data => { mine.at = Date.now(); return data; }, err => { if (liveShared === mine) liveShared = null; throw err; })
+      .then(data => { mine.at = data.receivedAt = Date.now(); return data; }, err => { if (liveShared === mine) liveShared = null; throw err; })
       .finally(() => clearTimeout(timeout));
     return mine.promise;
   }
@@ -1663,7 +1696,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   async function fetchLiveBuses(activeAgencyIds){
     if (liveFetchInFlight) return; // don't stack overlapping polls if one's still in flight (e.g. a slow cold start)
     liveFetchInFlight = getLiveBuses()
-      .then(({ buses, fetchedAt }) => {
+      .then(({ buses, fetchedAt, receivedAt }) => {
         consecutiveLiveFailures = 0;
         const seenKeys = new Set();
         let shown = 0;
@@ -1676,6 +1709,8 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
           const heading = Number.isFinite(bus.course) ? bus.course : 0;
           const popupHtml = buildLiveBusPopupHtml(bus, fetchedAt);
           let entry = liveBusMarkers.get(key);
+          const was = entry && entry.marker.getLatLng();
+          const roadKey = followBus(bus, route, fetchedAt, receivedAt);
           if (!entry){
             const marker = L.marker([bus.lat, bus.lon], { icon: makeLiveBusIcon(color, heading), opacity:1 })
               .bindPopup(popupHtml, { maxWidth:260 })
@@ -1698,6 +1733,11 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
             entry.marker.setOpacity(1);
             entry.marker.setPopupContent(popupHtml);
           }
+          const spot = liveSpot(roadKey);
+          if (!spot && entry.roadKey && was){ entry.fromLat = was.lat; entry.fromLng = was.lng; } // back to plain reports without a jump
+          entry.roadKey = spot ? roadKey : null;
+          entry.gapLat = spot && was ? was.lat - spot.lat : 0;
+          entry.gapLng = spot && was ? was.lng - spot.lon : 0;
           shown++;
         }
         // A bus missing from this poll (went out of service, off-route,
@@ -1927,7 +1967,6 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
      guessing used otherwise was only measured on Pasco buses.
      BUS_DATA.live feeds BusNext.nextDepartures. */
   const nbBusTracks = new Map();
-  let nbTrips = null; // { ymd, routes } for today
   function nbMinute(){
     return nbNow().minutes + new Date().getSeconds() / 60;
   }
@@ -1945,9 +1984,7 @@ if (typeof BUS_DATA !== 'undefined' && BUS_DATA.routes && BUS_DATA.stops && type
   function nbAdapt(){
     BUS_DATA.live = null;
     if (typeof BusAdapt === 'undefined' || !nbLive || Date.now() - nbLive.at > 75000) return;
-    const { ymd } = nbNow();
-    if (!nbTrips || nbTrips.ymd !== ymd) nbTrips = { ymd, routes:new Map(['pasco', 'hernando'].flatMap(a => [...BusAdapt.prepare(BUS_DATA, ymd, a)])) };
-    BUS_DATA.live = BusAdapt.adapt(nbTrips.routes, nbBusTracks, nbMinute());
+    BUS_DATA.live = BusAdapt.adapt(tripsToday(), nbBusTracks, nbMinute());
   }
   /* What the live position says about one departure, or ''. */
   function nbStatus(dep){
