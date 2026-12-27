@@ -44,15 +44,17 @@
 
   /* Holidays the agencies announce on their websites but leave out of their
      GTFS feeds. UPDATE EVERY DECEMBER from:
-       hernandocounty.us/living-here/thebus/holiday-schedule/
+       hernandocounty.us/living-here/transit-thebus/holiday-schedule/
        pascocountyfl.gov/services/gopasco/about/bus_schedules_and_maps.php
-     Checked 2026-12-24. The 2027 dates were not posted yet: they follow each
-     agency's standing list of no-service holidays. */
+     Checked 2026-12-27: only 2026 was posted. The 2027 dates below are NOT
+     CONFIRMED: they are each agency's 2026 holidays moved to the 2027 calendar.
+     July 4, 2027 is a Sunday. Monday July 5 is left as a normal day because
+     GoPasco ran on the observed day in 2026; TheBus has not said. */
   const HOLIDAYS = {
     // Its feed marks some service as daily, but TheBus runs Monday to Saturday
     // only (county notice of 2026-08-14).
-    hernando: { closed: ['20261224', '20261225', '20270101', '20270118'], saturday: [], noSundays: true },
-    pasco: { closed: ['20261225', '20270101'], saturday: ['20261224', '20261231'] },
+    hernando: { closed: ['20261224', '20261225', '20270101', '20270118', '20270531', '20270704', '20270906', '20271125', '20271224', '20271225', '20280101'], saturday: [], noSundays: true },
+    pasco: { closed: ['20261225', '20270101', '20270531', '20270704', '20270906', '20271125', '20271225', '20280101'], saturday: ['20261224', '20261231', '20271224', '20271231'] },
   };
 
   /* Marks those dates on the services. Call once, right after loading. */
