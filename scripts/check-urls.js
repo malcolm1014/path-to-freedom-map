@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks every RESOURCES[].url in data.js for reachability. Read-only —
 // prints a report, does not modify data.js. Uses a HEAD request first
-// (falls back to GET on 405/403, since some servers reject HEAD), with a
+// (falls back to GET on any failure, since some servers reject HEAD), with a
 // realistic browser User-Agent (some sites block bare Node UAs), limited
 // concurrency, and a redirect-follow cap.
 
@@ -36,7 +36,7 @@ async function checkOne(entry) {
       signal: controller.signal,
       headers: { 'User-Agent': UA }
     });
-    if (res.status === 405 || res.status === 403 || res.status === 501) {
+    if (!res.ok) { // some sites answer HEAD with 404 but serve the page normally
       res = await fetch(entry.url, {
         method: 'GET',
         redirect: 'follow',
